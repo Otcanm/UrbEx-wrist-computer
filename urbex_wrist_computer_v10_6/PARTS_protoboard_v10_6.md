@@ -42,6 +42,15 @@ The v10.4 check-in timer and man-down alert need no new parts. They use the Sens
 | 1 | 10 kΩ resistor | 2N3906 base to emitter, keeps it off at boot |
 | 1 | 15 kΩ resistor | hall adapter: port pin 7 to GND (brings the 5 V board's DO down to about 3.0 V) |
 | - | Short wire for ID jumpers (adapters without an EEPROM) | thermistor: ID0; flame: ID1; gas: ID0 + ID1; water: ID2; hall: ID0 + ID2; slot: ID1 + ID2; MQ-135: all three |
+| **Second port (two modules at once)** | | |
+| 1 | 2x6 shrouded box header, 2.54 mm, straight | port 2, same pin order and key direction as port 1 |
+| 1 | TCA9548A I2C mux breakout | 0x70 (A0-A2 to GND); keeps the two adapters' 0x50 ID EEPROMs apart. Optional: without it port 2 uses ID jumpers or the hand choice |
+| 4 | 4.7 kΩ resistor | pull-ups to 3.3 V on the mux's SD0, SC0, SD1, SC1 |
+| 1 | 1 kΩ resistor | in series between port 2 pin 7 (DO) and GPIO10 |
+| 1 | 2N3906 PNP transistor + 1 kΩ + 10 kΩ | port 2's switched 3.3 V (pin 12): base via 1 kΩ to GPIO7, 10 kΩ base to emitter |
+| 1 | 10 µF capacitor | across 5V-GND at port 2's header |
+| 5 | Female-female jumper wires | Pi pins 19, 21, 23, 24, 26 to the port board |
+| - | Larger port board, ~4 x 6 cm | the two headers, ADS1115, mux and both switches (replaces the ~3 x 4 cm piece) |
 | (have) | thermistor, flame/IR, blue 4-pin MQ-2, MQ-135 (Flying-Fish), water level, A3144 hall, slot photo interrupter | modules supported now; the red Keyes MQ-2 is a spare; the water board is a consumable |
 | (have) | sound, knock, IR obstacle, tilt, reed, raindrop boards | supported in software; each needs an EEPROM adapter |
 

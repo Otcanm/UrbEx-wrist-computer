@@ -6,6 +6,21 @@
 
 These notes describe the v10.6 Python program and the ESP32 sketches that go with it: `urbex_tripwire_node_espnow.ino` (flashed on each of two tripwire boards, with a laser, a **BPW77NA phototransistor** beam receiver and an RC522 RFID reader) and `urbex_gateway_espnow.ino` (a third ESP32 plugged into the Pi). The Raspberry Pi cannot speak ESP-NOW itself, so the gateway relays between the nodes (ESP-NOW) and the Pi (USB serial).
 
+### Added on top of v10.6: two sensor modules at once
+
+**A second module port.** Plug two boards in at the same time (any two, including two of the same kind). Same program file and version; new menu letter **`2`** right after `S`.
+
+1. **Port 2** is a second 2x6 box header with exactly the same pin order as port 1, so every adapter fits either port. It has its own DO, three ID pins and switched 3.3 V on GPIO10, 9, 11, 8 and 7 (Pi pins 19, 21, 23, 24, 26), and its AO goes to the ADS1115's A1. Power, GND and the ADS1115 are shared. Wiring in section 3a, "Port 2 and the I2C mux".
+2. **TCA9548A I2C mux for the ID chips.** Every adapter's ID EEPROM answers at 0x50, so two on one bus would clash. Each port's SDA/SCL goes through its own mux channel (port 1 = channel 0, port 2 = channel 1) and the Pi selects the channel before each read. The Sense HAT and the ADS1115 stay on the main bus, unchanged. The mux (0x70) clashes with nothing (Sense HAT 0x1C, 0x29, 0x46, 0x5C, 0x5F, 0x6A; ADS1115 0x48; PCM5122 DAC 0x4C/0x4D). **Without a mux** port 1 works exactly as before and port 2 tells boards apart by ID jumpers or the hand choice only.
+3. **Hot-swap.** Plug in or pull out a board mid-trip and the wrist notices within about a second (half a second of settling for ID pins, two missed EEPROM reads for a chip), buzzes once and **opens the S view by itself**, waking the screen. It leaves you alone in a game, the keyboard (`Y`), camera (`V`), voice notes (`N`), navigation (`B`) and the time tools, and it does nothing in the first 5 s after start-up. `MODULE_SWAP_OPENS_VIEW = False` turns the jump off; detection itself never needs a reboot.
+4. **Split screen.** With a board in port 2, the S view shows **port 1 in the top half and port 2 in the bottom half**, each with its own colour row and a 3-row, 8-second history (section 5b). The `2` view shows port 2 full-screen and takes its joystick controls; the S view's controls stay on port 1. `MODULE_SPLIT_SCREEN = False` keeps the S view port 1 only.
+5. **Alerts from either port** take the whole screen as before. A port 2 alert also has dark corners. One press silences both ports. Port 2 markers end in `_P2` (`MODULE_FLAME_P2`). Safety alerts, the check-in countdown and tripwire alarms still beat any module alert, and the split screen is only ever drawn inside the S view.
+6. **Logs:** `modules.csv` gains a `Port` column (1 or 2); site reports name port 2 boards as "flame (port 2)". Port 2's hand choice and settings are in `module_settings_2.json`. The ID tool takes `--port 2` (needs the mux): `python3 urbex_wrist_computer_v10_6.py --write-id gas --port 2`.
+7. **Clashes checked:** port 2's GPIOs are SPI0's pins, so **keep SPI off** (the default; nothing else here uses it). That also means port 2 stays off with `TRIPWIRE_TRANSPORT = "nrf24"` (the red X in the `2` view). The ESP-NOW gateway is unaffected. GPIO7-11 clash with nothing else: DAC 18/19/21 (20 kept free), Sense HAT 2/3/23/24, ISD1820 5/6/13, motor 12, buzzer 16, port 1 2/3/4/17/22/26/27.
+8. **Power:** two MQ heater boards at once draw about 300 mA from 5 V (about 1.5 W). Fine from the Pi's 5 V rail on a good supply, but it halves the gas-board battery time.
+
+**Tested (no hardware):** every earlier test and main-loop run still passes; the main-loop log is the same as before apart from the new `Port` column. 56 new checks in `tests/test_two_ports.py`: port 2 pins and its separate settings, two boards at once (also two of the same kind), A0 vs A1 readings, two 0x50 EEPROMs through the fake mux, pulling and swapping a port 2 EEPROM adapter, `--read-id`/`--write-id --port 2`, port 2 alerts, overlay, acknowledge, the `Port` log column, the split S view (warm-up and alert history too), hot-swap view switching and the views it never interrupts, the nRF24 lock-out and the site report label. **Not tested on hardware:** the mux itself and the second port.
+
 ### What is new in v10.6
 
 **A pixel cat lives on the LED matrix.** New menu letter **`Z`**, plus a cat logo when the wrist starts. **No new parts, no wiring.** Picture of every mood: `cat_moods_v10_6.png`.
@@ -202,6 +217,12 @@ Sensor-module port constants (v10):
 | `MODULE_ADC_ENABLED` | `True` | Look for an ADS1115; if none answers, the port runs digital-only |
 | `MODULE_ADC_ADDRESS` | `0x48` | ADS1115 with ADDR tied to GND |
 | `MODULE_AO_CHANNEL` | `0` | ADS1115 input wired to port pin 8 |
+| `MODULE_PORT2_ENABLED` | `True` | Second module port (menu `2`). Off by itself with the nRF24 transport |
+| `MODULE2_DO_PIN`, `MODULE2_ID_PINS`, `MODULE2_POWER_PIN` | `10`, `(9, 11, 8)`, `7` | Port 2's DO, ID0-ID2 and switched-3.3 V GPIOs (Pi pins 19; 21, 23, 24; 26) |
+| `MODULE2_AO_CHANNEL` | `1` | ADS1115 input wired to port 2's pin 8 |
+| `MODULE_I2C_MUX`, `MODULE_MUX_ADDRESS`, `MODULE_MUX_CHANNELS` | `"auto"`, `0x70`, `(0, 1)` | TCA9548A for the two ID EEPROMs; `False` = none fitted |
+| `MODULE_SPLIT_SCREEN` | `True` | With a board in port 2 the S view shows both ports (top = 1, bottom = 2) |
+| `MODULE_SWAP_OPENS_VIEW`, `MODULE_SWAP_GRACE_SECONDS` | `True`, `5.0` | Plugging a board in or out opens the S view (not in the first 5 s after start-up) |
 | `MODULE_LOG_SECONDS` | `5.0` | Reading log interval while a board is in |
 | `MODULE_ALERT_CLEAR_SECONDS` | `2.0` | The condition must clear this long before the same alert can fire again |
 | `THERM_SERIES_OHMS`, `THERM_R25_OHMS`, `THERM_BETA` | `10000`, `10000`, `3950` | Thermistor board values (typical KY-028) |
@@ -288,6 +309,7 @@ All GPIO numbers in the program are **BCM** numbers. Check the Sense HAT and Pi 
 | Active buzzer (optional) | switched supply | Configured `BUZZER_PIN` through a suitable driver if required by the buzzer current |
 | CSI camera (optional) | camera ribbon | Raspberry Pi CSI camera connector; use the correct ribbon orientation |
 | Sensor-module port (v10.1/v10.2) | 12-pin port board | Pins 17 (3V3), 4 (5V), 9 and 14 (GND), 3/5 (I2C, shared with the Sense HAT), 11 (GPIO17), 13 (GPIO27), 15 (GPIO22), 7 (GPIO4), 37 (GPIO26). See section 3a |
+| Sensor-module port 2 | same port board | Pins 19 (GPIO10, DO2), 21 (GPIO9, ID0), 23 (GPIO11, ID1), 24 (GPIO8, ID2), 26 (GPIO7, switch 2). Keep SPI off. See section 3a, "Port 2 and the I2C mux" |
 
 **Never drive a motor or a high-current buzzer directly from a GPIO.** Use a suitable transistor/MOSFET driver and a separate supply as required. Share ground with the Pi.
 
@@ -355,6 +377,30 @@ Why the difference: most boards work from 3.3 V, so powering them from 3.3 V kee
 
 **Swapping boards.** Unplug and plug with care, or power down first. The keyed header stops a reversed plug, which would put 5 V onto a signal pin. Never wire a 5 V-powered board's DO or AO straight to the port.
 
+### Port 2 and the I2C mux (two modules at once)
+
+**Port 2 pinout:** the same 2x6 box header, same key direction, same pin numbers as port 1. Pins 1-4 (3.3 V, 5 V, GND, GND) are wired in parallel with port 1.
+
+| Port 2 pin | Signal | Goes to | Pi header pin |
+|---:|---|---|---:|
+| 1-4 | 3.3 V, 5 V, GND, GND | same rails as port 1 | (shared) |
+| 5 | SDA | TCA9548A SD1 | (via mux) |
+| 6 | SCL | TCA9548A SC1 | (via mux) |
+| 7 | DO | 1 kΩ series resistor, then GPIO10 | 19 |
+| 8 | AO | ADS1115 input A1 | (none, via ADC) |
+| 9 | ID0 | GPIO9 | 21 |
+| 10 | ID1 | GPIO11 | 23 |
+| 11 | ID2 | GPIO8 | 24 |
+| 12 | switched 3.3 V | second 2N3906 collector; base via 1 kΩ to GPIO7 (10 kΩ base to emitter) | 26 |
+
+Pi pins 19, 21, 23, 24 and 26 sit together at the far end of the header from the DAC, so port 2's five jumpers are one tidy bundle. They are SPI0's pins: leave SPI turned off in `raspi-config` (the default). Nothing else in this build uses SPI unless you go back to the nRF24 radio, which then takes port 2's pins (the program switches port 2 off).
+
+**TCA9548A mux (0x70).** VIN to 3.3 V, GND, SDA/SCL to the main bus (the same pass-through as the ADS1115), A0/A1/A2 to GND, RST to 3.3 V (most breakouts pull it up already). Port 1's pins 5/6 move from the main bus to **SD0/SC0**, port 2's pins 5/6 go to **SD1/SC1**. Add a **4.7 kΩ pull-up to 3.3 V on each of SD0, SC0, SD1 and SC1**: the bus pull-ups are on the Pi's side of the mux and do not reach the adapters (if your breakout already has pull-ups on those channels, the extra ones are harmless). Channels 2-7 stay free. A bonus: a badly seated adapter can only upset its own channel, never the Sense HAT. **No mux fitted:** wire port 1's pins 5/6 to the main bus as before and leave port 2's pins 5/6 unconnected; set `MODULE_I2C_MUX = False` or leave it on `"auto"`.
+
+**Adapters do not change.** The same adapter works in either port. Two EEPROM adapters at once need the mux; two ID-jumper adapters at once don't.
+
+**Hot-swapping.** The program is built for it, but the plug is not hot-plug rated: push the adapter in straight and fully. For the 5 V MQ boards, plug in with the S view open and watch the warm-up start. Never plug a reversed adapter (the shroud's key prevents it).
+
 **Without the ADS1115.** Leave it out and the port still works: detection, the DO alerts for thermistor and flame, the S view and the log. Gas and MQ-135 alarm on DO without it, but have no level graph. The water board (and the spare Keyes gas board) shows a yellow X in the S view, because its only output is analog. The water board is then never powered.
 
 ## 3b. Voice notes: ISD1820 board and gateway capture (v10.5)
@@ -392,7 +438,7 @@ ISD1820 GND ──────────────────────�
 - The gateway still needs nothing else. It is powered by the Pi's USB port as before.
 - **Speaker:** none on the ISD1820. Your speaker goes on the amp after the DAC.
 
-**Pin check:** GPIO5, 6 and 13 are free. Module port: GPIO2, 3, 4, 17, 22, 26, 27. DAC: GPIO18, 19, 21 (keep GPIO20 free). Sense HAT: GPIO2, 3, 23, 24. nRF24 (only if used): GPIO8–11, 25. No clashes.
+**Pin check:** GPIO5, 6 and 13 are free. Module port: GPIO2, 3, 4, 17, 22, 26, 27; port 2: GPIO7, 8, 9, 10, 11. DAC: GPIO18, 19, 21 (keep GPIO20 free). Sense HAT: GPIO2, 3, 23, 24. nRF24 (only if used): GPIO8–11, 25, which switches port 2 off. No other clashes.
 
 **Software:** `aplay` comes from `alsa-utils`, which Raspberry Pi OS normally has. If not: `sudo apt install alsa-utils`. After adding the overlay and rebooting, `aplay -l` should list `sndrpihifiberry`. Test the speaker with `speaker-test -D plughw:CARD=sndrpihifiberry,DEV=0 -c 1 -t sine -f 800 -l 1`. If your card has a different name, set `AUDIO_DEVICE`.
 
@@ -587,6 +633,10 @@ N M Tab Caps Enter Space Bksp
 - Gas and MQ-135: after warm-up only, DO active (the knob sets the threshold), or with the ADS1115 AO at or above `GAS_ALERT_RATIO` x the baseline.
 - Sound, knock, IR obstacle, tilt, reed, rain: DO active (each board's knob sets its threshold). Sound and knock also count any short pulse.
 
+**Two ports (split screen).** With a board in port 2 the S view splits: **rows 1-4 = port 1, rows 5-8 = port 2**. In each half the first row is the board colour (columns 0-5), ADC (column 6) and ID/hand (column 7), as above, and the next three rows are the last 8 seconds: bar height 0-3 for analog readings, a full red column for each second DO was active, a dim green floor while DO is idle. Warm-up fills the half's three rows with blue. Grey dash = no board, yellow dash = unknown or blank EEPROM, three yellow dots = the board needs the ADS1115, a red row = that port's GPIO failed. In the split view, LEFT/RIGHT/UP/DOWN still act on **port 1**; open the **`2`** view (next menu letter) to see port 2 full-screen and use the same controls on it. An empty port 2 gives the full port 1 view back.
+
+**Hot-swap.** Plugging a board in or pulling one out from any other view (not a game, the keyboard, camera, voice notes, navigation or the time tools) opens the S view by itself, after one short buzz.
+
 **Bring-up check:** plug each board in with the S view open. The top row should change colour within half a second. Then warm the thermistor with your fingers (the bars should rise; if they fall, set `THERM_NTC_TO_GND = False`), and wave a lighter flame at the flame sensor from a safe distance (the bars should rise and DO turn red; if the bars fall, tell me and I'll flip the flame maths). Dip the tip of the water board in a glass of water: the blue bars should rise and the alert should fire. Check with a meter that port pin 12 is at 0 V between readings. Bring a magnet to the hall board (it may need the right pole facing the chip's flat, labelled face): the second row should turn red. Put a card in the slot board's slot: the second row should turn red. If either is backwards, press DOWN.
 
 **The gas board is not a safety device.** MQ sensors respond to many gases at once, drift with temperature and humidity, need a long first burn-in (typically 24-48 hours powered) to settle, and give no real ppm figure here, only "higher than when you started". If you power it up in bad air, the baseline is wrong. Carry a certified gas monitor for confined spaces.
@@ -738,8 +788,9 @@ The program creates `~/urbex_data` and stores its data there:
 | `~/urbex_data/breadcrumbs.csv` | Timestamp, compass heading, cumulative steps; recorded about every 5 seconds while enabled |
 | `~/urbex_data/nav.json`, `nav_trail.csv`, `nav_events.csv` | Navigation trail (breadcrumb positions in metres from the start) and its events: TRAIL_START, LEAD_OUT, SCAN results |
 | `~/urbex_data/tripwire_events.csv` | Tripwire event, node state/battery/sensor values, steps, and heading |
-| `~/urbex_data/modules.csv` | Sensor-module events (INSERTED, REMOVED, ALERT_x, ACK_x, CLEAR_x, BASELINE) and a READING row every 5 s: board, how it was chosen, raw DO, DO active, AO volts, value (°C, flame strength 0-1, water wet fraction 0-1, or gas x baseline), steps |
-| `~/urbex_data/module_settings.json` | Sensor-module hand choice, DO inversions and thermistor offset |
+| `~/urbex_data/modules.csv` | Sensor-module events (INSERTED, REMOVED, ALERT_x, ACK_x, CLEAR_x, BASELINE) and a READING row every 5 s: board, how it was chosen, raw DO, DO active, AO volts, value (°C, flame strength 0-1, water wet fraction 0-1, or gas x baseline), steps, port (1 or 2; older files have no Port column) |
+| `~/urbex_data/module_settings.json` | Sensor-module hand choice, DO inversions and thermistor offset (port 1) |
+| `~/urbex_data/module_settings_2.json` | The same for port 2 |
 | `~/urbex_data/safety_events.csv` | v10.4 check-in and man-down events (CHECKIN_START, HEADSUP, DUE, CHECKED_IN, EXTENDED, STOPPED, OVERDUE, ACK, RESUMED, CLOCK_STEP; MANDOWN_ARMED, DISARMED, FALL_SUSPECT, FALL_CLEARED, WARN_STILL / WARN_FALL / WARN_TEST, CANCEL, ALARM, ACK) with detail, steps and heading |
 | `~/urbex_data/alert_<kind>_<date>_<time>.txt` | Written on an OVERDUE or man-down alarm: time, deadline, steps, heading, elevation, temperature, last 10 markers and breadcrumbs |
 | `~/urbex_data/checkin.json`, `mandown.json` | Check-in preset and running deadline; man-down still time |
