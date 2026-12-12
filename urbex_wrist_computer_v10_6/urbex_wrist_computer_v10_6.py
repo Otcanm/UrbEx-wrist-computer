@@ -4887,6 +4887,8 @@ def write_alert_report(kind, detail):
     path = os.path.join(DATA_DIR, "alert_{}_{}.txt".format(kind.lower(), stamp.strftime("%Y%m%d_%H%M%S")))
     lines = ["URBEX WRIST ALERT: {}".format(kind), "Time: {}".format(stamp.isoformat(timespec="seconds")),
              "Detail: {}".format(detail), "Program: {}".format(PROGRAM_VERSION)]
+    if journal is not None and journal.current is not None:
+        lines.append("Site: {} (trip started {})".format(journal.current["site"], journal.current["start"]))
     if checkin is not None and checkin.started:
         lines.append("Check-in timer started: {}".format(CheckInTimer._clock(checkin.started)))
     if checkin is not None and checkin.deadline is not None:
@@ -6283,6 +6285,43 @@ def draw_nav():
     sense.set_pixels(nav.frame(now, heading))
 
 
+# --- SITE JOURNAL + SITE REPORT (menu letter "J"): logic lives in site_journal.py next to this file.
+# Pick a site at trip start; everything written while the trip runs is filed under it by time, and
+# ending the trip writes an offline HTML report to ~/urbex_data/reports/. Missing file = no J view.
+SITE_JOURNAL_ENABLED = True
+try:
+    import sys as _sys
+    _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import site_journal
+except Exception as _exc:
+    site_journal = None
+    log_error("site journal unavailable: {}".format(_exc))
+journal = None                    # site_journal.SiteJournal, created at startup
+journal_view = None
+
+
+def init_site_journal():
+    global journal, journal_view
+    if not SITE_JOURNAL_ENABLED or site_journal is None:
+        return False
+    journal = site_journal.SiteJournal(DATA_DIR)
+    job = site_journal.ReportJob(DATA_DIR, journal, PROGRAM_VERSION, on_error=log_error)
+    journal_view = site_journal.JournalView(journal, sense, job, DATA_DIR)
+    return True
+
+
+def draw_journal():
+    if journal_view is None:
+        sense.show_letter("J", text_colour=red, back_colour=black)   # red J = site_journal.py missing
+        return
+    journal_view.draw(time.time())
+
+
+def journal_view_press(direction):
+    if journal_view is not None:
+        journal_view.press(direction, time.time())
+
+
 menu_items = [
     ("K", white, draw_time_tools),
     ("T", red, draw_temp),
@@ -6298,6 +6337,7 @@ menu_items = [
     ("X", yellow, draw_breadcrumb),
     ("B", deep_sky_blue, draw_nav),
     ("M", magenta, draw_safety_marker),
+    ("J", sky_blue, draw_journal),
     ("R", red, draw_tripwire),
     ("S", coral, draw_module),
     ("Y", orchid, draw_keyboard),
@@ -6366,6 +6406,11 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] in ("--write-id", "--read-id"):
         sense.clear()
         sys.exit(module_id_tool(sys.argv))
+    if len(sys.argv) > 1 and sys.argv[1] == "--report":    # site reports, e.g. on the Pi's desktop
+        if site_journal is None:
+            print("site_journal.py is missing: copy it next to this program")
+            sys.exit(1)
+        sys.exit(site_journal.main(sys.argv[2:], DATA_DIR, PROGRAM_VERSION))
     print("Urbex Wrist Computer {} starting...".format(PROGRAM_VERSION))
     init_logger()
     init_alert_outputs()
@@ -6393,6 +6438,7 @@ if __name__ == "__main__":
         mandown.arm(time.time())
     if CAT_ENABLED:
         cat = CatCompanion()
+    init_site_journal()
     overlay_prev = False
 
     try:
@@ -6692,6 +6738,10 @@ if __name__ == "__main__":
 
                         elif in_sensor_view and active_mode == "B":
                             nav.press(event.direction)
+
+
+                        elif in_sensor_view and active_mode == "J":
+                            journal_view_press(event.direction)
 
                         elif in_sensor_view and active_mode == "C" and event.direction == "up":
                             calibrate_magnetometer()
