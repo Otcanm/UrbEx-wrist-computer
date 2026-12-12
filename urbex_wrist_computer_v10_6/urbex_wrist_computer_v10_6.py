@@ -199,7 +199,7 @@ MAG_DECLINATION_DEG = 0.0         # Add your local magnetic declination (east po
 
 # --- INTERCHANGEABLE SENSOR MODULE PORT (v10, extended in v10.1) ---
 # One keyed 2x6 (12-pin) box header on the wrist takes any sensor board through its own small adapter.
-# Port pins: 1 3V3 | 2 5V | 3 GND | 4 GND | 5 SDA | 6 SCL | 7 DO (GPIO17) | 8 AO (ADS1115 A0) |
+# Port pins: 1 3V3 | 2 5V | 3 GND | 4 GND | 5 SDA | 6 SCL | 7 DO (GPIO17) | 8 AO (ADC A0) |
 #            9 ID0 (GPIO27) | 10 ID1 (GPIO22) | 11 ID2 (GPIO4) | 12 SW3V3 (3.3 V switched by GPIO26).
 # DO, AO, ID and I2C are 3.3 V signals: never 5 V. Pins 1-10 are the same as the v10 2x5 port.
 # Each adapter grounds a different combination of ID0/ID1/ID2, so the wrist knows what is plugged in.
@@ -208,11 +208,14 @@ MODULE_DO_PIN = 17                # Module digital output (comparator). 3.3 V ma
 MODULE_ID_PINS = (27, 22, 4)      # (ID0, ID1, ID2) with internal pull-ups; None = pick the module by hand only
 MODULE_POWER_PIN = 26             # Drives the PNP switch for port pin 12 (LOW = on); None = no switched rail
 MODULE_SELECT = "auto"            # Start-up choice: "auto" (ID EEPROM / ID pins), "none" or any MODULE_TYPES key
-MODULE_ADC_ENABLED = True         # Optional ADS1115 on the Sense HAT's I2C bus; missing = digital-only
+MODULE_ADC_ENABLED = True         # Optional ADC on the Sense HAT's I2C bus; missing = digital-only
+MODULE_ADC_CHIP = "ADS7830"       # "ADS7830" (Freenove 8-channel 8-bit board, the one on hand) or "ADS1115"
 MODULE_ADC_BUS = 1
-MODULE_ADC_ADDRESS = 0x48         # ADS1115 with ADDR tied to GND
-MODULE_AO_CHANNEL = 0             # ADS1115 input that the port's AO pin goes to
-MODULE_EEPROM_ENABLED = True      # v10.3: read a 24C02 ID EEPROM on the adapter (I2C, port pins 5/6)
+MODULE_ADC_ADDRESS = None         # None = try the chip's usual addresses (ADS7830: 0x4B, 0x48-0x4A; ADS1115: 0x48)
+MODULE_ADC_VREF = 3.3             # ADS7830 full scale: its VCC/REF. Power the Freenove board from 3.3 V, never 5 V
+MODULE_AO_CHANNEL = 0             # ADC input that the port's AO pin goes to (A0)
+MODULE_EEPROM_ENABLED = False     # 24C02 ID EEPROM on the adapter (I2C, port pins 5/6). Off: no 24C02 on hand,
+                                  # so adapters use the ID pin jumpers (or pick the module by hand in the S view)
 MODULE_EEPROM_ADDRESS = 0x50      # 24C02 with A0 (via port 1 pin 4), A1, A2 on GND
 MODULE_EEPROM_SECONDS = 0.5       # How often the port looks for an ID EEPROM
 MODULE_ID_SETTLE_SECONDS = 0.5    # ID pins must hold still this long before a swap is accepted
@@ -220,9 +223,10 @@ MODULE_LOG_SECONDS = 5.0          # Reading log interval while a module is plugg
 MODULE_ALERT_CLEAR_SECONDS = 2.0  # Condition must clear this long before the same alert can fire again
 # --- SECOND MODULE PORT (two modules at once) ---
 # Port 2 is a second, identical 2x6 header with the same pin order as port 1, so any adapter fits either.
-# Port 2 pins: 4 ADDR (3.3 V through 1 kOhm, not GND) | 7 DO (GPIO10, Pi pin 19) | 8 AO (ADS1115 A1) |
+# Port 2 pins: 4 ADDR (3.3 V through 1 kOhm, not GND) | 7 DO (GPIO10, Pi pin 19) | 8 AO (ADC A1) |
 #              9 ID0 (GPIO9, Pi pin 21) | 10 ID1 (GPIO11, Pi pin 23) | 11 ID2 (GPIO8, Pi pin 24) |
-#              12 SW3V3 (GPIO7, Pi pin 26). SDA/SCL, 3V3, 5V, GND (pin 3) and the ADS1115 are shared.
+#              12 SW3V3 (GPIO7, Pi pin 26). SDA/SCL, 3V3, 5V, GND (pin 3) and the ADC are shared.
+# Pin 4's 1k pull-up only matters for EEPROM adapters (MODULE_EEPROM_ENABLED); with ID jumpers it can be left off.
 # GPIO7-11 are the SPI0 pins: keep SPI turned off (the default), which also means port 2 can't be used
 # with TRIPWIRE_TRANSPORT = "nrf24" (port 2 then stays off).
 # Both ports share one I2C bus, so the two adapters' ID EEPROMs must answer at different addresses. Each
@@ -232,7 +236,7 @@ MODULE_PORT2_ENABLED = True
 MODULE2_DO_PIN = 10
 MODULE2_ID_PINS = (9, 11, 8)      # (ID0, ID1, ID2), same codes as port 1
 MODULE2_POWER_PIN = 7             # Second 2N3906 switch for port 2's pin 12 (LOW = on)
-MODULE2_AO_CHANNEL = 1            # ADS1115 A1
+MODULE2_AO_CHANNEL = 1            # ADC A1
 MODULE2_EEPROM_ADDRESS = 0x51     # 24C02 with A0 high (port 2's pin 4), A1, A2 low
 MODULE_SPLIT_SCREEN = True        # With a board in port 2, the S view shows port 1 on top and port 2 below
 MODULE_SWAP_OPENS_VIEW = True     # Plugging in / pulling out a board mid-trip opens the S view (hot-swap)
@@ -243,22 +247,23 @@ THERM_SERIES_OHMS = 10000.0
 THERM_R25_OHMS = 10000.0
 THERM_BETA = 3950.0
 THERM_NTC_TO_GND = True           # Flip if the reading goes DOWN when you warm the thermistor with a finger
-MODULE_TEMP_ALERT_C = 50.0        # Analog alert (needs the ADS1115); the board's pot sets the DO alert
+MODULE_TEMP_ALERT_C = 50.0        # Analog alert (needs the ADC); the board's pot sets the DO alert
 # Flame / IR board (LM393 comparator), powered from 3.3 V
 FLAME_VCC = 3.3
 # Gas board (MQ-2), heater on 5 V. On the adapter: AO through a 10k/20k divider, DO with 15k to GND
 GAS_VCC = 5.0
 GAS_DIVIDER_SCALE = 1.5           # (10k + 20k) / 20k: AO volts at the ADC x 1.5 = module AO/OUT volts
+                                  # (5 V in gives 3.33 V: the ADS7830 tops out at 3.3 V, so the last ~1 % clips)
 GAS_HAS_DO = True                 # v10.3: blue 4-pin MQ-2 board (AO DO GND VCC). Its DO (pot = threshold) raises
-                                  # the alarm, so the ADS1115 is optional. Set False for the spare red 3-pin Keyes
-                                  # board, which has only an analog OUT and then needs the ADS1115.
+                                  # the alarm, so the ADC is optional. Set False for the spare red 3-pin Keyes
+                                  # board, which has only an analog OUT and then needs the ADC.
 GAS_WARMUP_SECONDS = 120          # Readings and alerts are held off while the heater warms up
 GAS_ALERT_RATIO = 1.5             # Alert when OUT rises to this multiple of the clean-air baseline
 # MQ-135 "bad air" board (Flying-Fish, AO DO GND VCC): wired and handled exactly like the blue MQ-2,
 # with the same warm-up, baseline and ratio settings above. Not a safety device either.
 RAIN_VCC = 3.3                    # Raindrop board (v10.3 entry), powered from 3.3 V
 # Water level board (3-pin "-, +, S", analog only), powered from the switched 3.3 V pin 12 only while reading,
-# so its exposed traces are not under voltage all the time (slows corrosion). Needs the ADS1115.
+# so its exposed traces are not under voltage all the time (slows corrosion). Needs the ADC.
 WATER_VCC = 3.3
 WATER_READ_SECONDS = 2.0          # One reading every this many seconds
 WATER_SETTLE_SECONDS = 0.05       # Power-on time before the reading
@@ -3833,7 +3838,7 @@ def draw_tripwire():
 # Without ID wires, pick the module by hand in the S view (LEFT/RIGHT); the choice is saved.
 # Two ports: ModulePort(2) is a second, identical port (menu letter "2"). With a board in port 2 the S view
 # splits (port 1 on top, port 2 below). Plugging a board in or out mid-trip opens the S view (hot-swap).
-# The Pi has no analog inputs. Without an ADS1115 only the comparator output (DO, threshold set by the
+# The Pi has no analog inputs. Without an ADC (ADS7830 or ADS1115) only the comparator output (DO, threshold set by the
 # board's blue pot) is used; with one, AO gives a temperature, a flame strength or a gas ratio.
 # The gas board is a hobby sensor: it is NOT a safety device and gives no ppm figures.
 # =============================================================================
@@ -3894,8 +3899,8 @@ MODULE_EEPROM_NAME_BYTES = 16     # layout: magic(4) | name (ASCII, zero padded,
 MODULE_HISTORY_LENGTH = 8         # one matrix column per second
 
 
-# Both module ports read the shared ADS1115 and the I2C bus from their own threads: one lock keeps one
-# ADS1115 conversion (config write, wait, read) from being interleaved with another.
+# Both module ports read the shared ADC and the I2C bus from their own threads: one lock keeps one
+# conversion (command/config write, wait, read) from being interleaved with another.
 MODULE_I2C_LOCK = threading.RLock()
 
 
@@ -3943,6 +3948,53 @@ class ADS1115:
             self.bus.close()
         except Exception:
             pass
+
+
+class ADS7830:
+    """Single-ended reader for the ADS7830 (8 inputs, 8 bit), e.g. the Freenove ADC board (address 0x4B
+    as shipped). Full scale = MODULE_ADC_VREF, so 1 step is about 13 mV at 3.3 V."""
+    ADDRESSES = (0x4B, 0x48, 0x49, 0x4A)
+
+    def __init__(self, bus_number, address=None):
+        try:
+            from smbus2 import SMBus
+        except ImportError:
+            from smbus import SMBus
+        self.bus = SMBus(bus_number)
+        last = None
+        for candidate in ((address,) if address is not None else self.ADDRESSES):
+            self.address = candidate
+            try:
+                self.read_volts(0)    # raises if nothing answers at this address
+                return
+            except OSError as exc:
+                last = exc
+        self.close()
+        raise last or OSError("no ADS7830")
+
+    @staticmethod
+    def command(channel):
+        # SD=1 (single-ended), PD=01 (reference from REF/VCC, converter on); the channel bits are
+        # interleaved on this chip: CH0, CH2, CH4, CH6 are 0-3 and CH1, CH3, CH5, CH7 are 4-7.
+        return 0x84 | ((((channel << 2) | (channel >> 1)) & 0x07) << 4)
+
+    def read_volts(self, channel):
+        with MODULE_I2C_LOCK:
+            raw = self.bus.read_byte_data(self.address, self.command(channel))
+        return raw * MODULE_ADC_VREF / 255.0
+
+    def close(self):
+        try:
+            self.bus.close()
+        except Exception:
+            pass
+
+
+def open_module_adc():
+    """The module ports' shared ADC, per MODULE_ADC_CHIP. Raises when none answers."""
+    if str(MODULE_ADC_CHIP).upper() == "ADS1115":
+        return ADS1115(MODULE_ADC_BUS, MODULE_ADC_ADDRESS if MODULE_ADC_ADDRESS is not None else 0x48)
+    return ADS7830(MODULE_ADC_BUS, MODULE_ADC_ADDRESS)
 
 
 def thermistor_celsius(volts, offset=0.0):
@@ -4113,10 +4165,10 @@ class ModulePort:
                 log_error("module ID EEPROM reader unavailable (I2C/smbus2), ID pins only: {}".format(exc))
         if MODULE_ADC_ENABLED:
             try:
-                self.adc = ADS1115(MODULE_ADC_BUS, MODULE_ADC_ADDRESS)
+                self.adc = open_module_adc()
             except Exception as exc:
                 self.adc = None
-                log_error("module ADC (ADS1115) not found, digital-only: {}".format(exc))
+                log_error("module ADC ({}) not found, digital-only: {}".format(MODULE_ADC_CHIP, exc))
         self.running = True
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()

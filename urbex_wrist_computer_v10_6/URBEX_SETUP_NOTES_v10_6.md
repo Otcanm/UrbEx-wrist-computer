@@ -6,6 +6,19 @@
 
 These notes describe the v10.6 Python program and the ESP32 sketches that go with it: `urbex_tripwire_node_espnow.ino` (flashed on each of two tripwire boards, with a laser, a **BPW77NA phototransistor** beam receiver and an RC522 RFID reader) and `urbex_gateway_espnow.ino` (a third ESP32 plugged into the Pi). The Raspberry Pi cannot speak ESP-NOW itself, so the gateway relays between the nodes (ESP-NOW) and the Pi (USB serial).
 
+### Built with the parts on hand: ADS7830 ADC and ID jumpers (2026-12-12)
+
+The module ports now default to the parts you have: the **Freenove ADS7830 board** as the analog converter, and **ID jumpers** (or picking the board by hand) instead of 24C02 ID chips. The ADS1115 and the ID EEPROM still work if you fit them later: set `MODULE_ADC_CHIP = "ADS1115"` or `MODULE_EEPROM_ENABLED = True`.
+
+1. **ADS7830 wiring (on the port hub board):** VCC to **3.3 V** (never 5 V: its inputs and its I2C pull-ups follow VCC), GND to GND, SDA and SCL to the shared bus, **A0 to port 1's pin 8, A1 to port 2's pin 8**. Leave D0 and D1 open. Before wiring, power the board from 3.3 V and measure **REF** and **COM**: REF must read 3.3 V and COM 0 V. If REF floats, wire it to VCC; if COM floats, wire it to GND. A2-A7 stay free.
+2. **Address:** the Freenove board answers at **0x4B**. The program also tries 0x48-0x4A, so changed address pads still work. No clash with the Sense HAT (0x1C, 0x29, 0x46, 0x5C, 0x5F, 0x6A) or the PCM5122 DAC (0x4C/0x4D).
+3. **What changes in the readings:** 8 bits over 3.3 V, so one step is about 13 mV (about 0.3 °C on the thermistor near room temperature, 0.4 % on flame and water). The MQ boards' 10k/20k divider gives 3.33 V at 5 V, so the top 1 % of their range clips. Alerts and graphs work as before.
+4. **ID jumpers:** each adapter grounds ID0/ID1/ID2 by wire jumpers (table in section 3a, "Old ID pins"). That names 7 boards: thermistor, flame, gas, water, hall, slot and MQ-135. Sound, knock, IR obstacle, tilt, reed and rain have no jumper code, so for those set the S view to the board by hand (LEFT/RIGHT; port 2 in the `2` view). The choice is saved per port.
+5. **Port 2's pin 4 pull-up** is only for EEPROM adapters. With jumpers it can be left off; port 2's pin 4 can stay unconnected or go to GND.
+6. **Capacitors:** the 10 µF across 5 V-GND on each header board can wait until your capacitors arrive. Fit it before running an MQ heater board.
+
+**Tested (no hardware):** 17 new checks in `tests/test_ads7830.py` (the command bytes for all 8 channels, finding the chip at 0x4B or 0x48, A0 for port 1 and A1 for port 2, the 3.3 V clip, 25 °C at mid-scale, ID-jumper detection on both ports, digital-only without an ADC, the ADS1115 still selectable). All earlier tests pass, run with the ADS1115 and EEPROM switched on. **Not tested on hardware:** the ADS7830 code was checked only against a fake chip.
+
 ### Added on top of v10.6: two sensor modules at once
 
 **A second module port.** Plug two boards in at the same time (any two, including two of the same kind). Same program file and version; new menu letter **`2`** right after `S`.
@@ -213,17 +226,19 @@ Sensor-module port constants (v10):
 |---|---:|---|
 | `MODULE_PORT_ENABLED` | `True` | Master switch for the module port |
 | `MODULE_DO_PIN` | `17` | Board's digital output (DO) through 1 kΩ; 3.3 V maximum |
-| `MODULE_EEPROM_ENABLED` | `True` | Read the adapter's 24C02 ID EEPROM (v10.3) |
+| `MODULE_EEPROM_ENABLED` | `False` | Read the adapter's 24C02 ID EEPROM (v10.3). Off: no 24C02 on hand, adapters use ID jumpers |
 | `MODULE_EEPROM_ADDRESS` | `0x50` | 24C02 with A0-A2 tied to GND |
 | `MODULE_ID_PINS` | `(27, 22, 4)` | ID0, ID1, ID2 for adapters without an EEPROM (internal pull-ups). `None` = EEPROM or by hand only |
 | `MODULE_POWER_PIN` | `26` | Drives the PNP switch for port pin 12 (LOW = on). `None` = no switched rail |
 | `MODULE_SELECT` | `"auto"` | First-run choice: `auto`, `none`, or any module name (`temp, flame, gas, water, hall, slot, air, sound, knock, obstacle, tilt, reed, rain`). After that the S view's choice is saved and wins |
-| `MODULE_ADC_ENABLED` | `True` | Look for an ADS1115; if none answers, the port runs digital-only |
-| `MODULE_ADC_ADDRESS` | `0x48` | ADS1115 with ADDR tied to GND |
-| `MODULE_AO_CHANNEL` | `0` | ADS1115 input wired to port pin 8 |
+| `MODULE_ADC_ENABLED` | `True` | Look for the ADC; if none answers, the port runs digital-only |
+| `MODULE_ADC_CHIP` | `"ADS7830"` | `"ADS7830"` (Freenove 8-channel 8-bit board) or `"ADS1115"` |
+| `MODULE_ADC_ADDRESS` | `None` | `None` = try the usual addresses (ADS7830: 0x4B, then 0x48-0x4A; ADS1115: 0x48) |
+| `MODULE_ADC_VREF` | `3.3` | ADS7830 full scale (its REF/VCC) |
+| `MODULE_AO_CHANNEL` | `0` | ADC input wired to port pin 8 |
 | `MODULE_PORT2_ENABLED` | `True` | Second module port (menu `2`). Off by itself with the nRF24 transport |
 | `MODULE2_DO_PIN`, `MODULE2_ID_PINS`, `MODULE2_POWER_PIN` | `10`, `(9, 11, 8)`, `7` | Port 2's DO, ID0-ID2 and switched-3.3 V GPIOs (Pi pins 19; 21, 23, 24; 26) |
-| `MODULE2_AO_CHANNEL` | `1` | ADS1115 input wired to port 2's pin 8 |
+| `MODULE2_AO_CHANNEL` | `1` | ADC input wired to port 2's pin 8 |
 | `MODULE2_EEPROM_ADDRESS` | `0x51` | Port 2's adapter EEPROM (A0 pulled high by port 2's pin 4) |
 | `MODULE_SPLIT_SCREEN` | `True` | With a board in port 2 the S view shows both ports (top = 1, bottom = 2) |
 | `MODULE_SWAP_OPENS_VIEW`, `MODULE_SWAP_GRACE_SECONDS` | `True`, `5.0` | Plugging a board in or out opens the S view (not in the first 5 s after start-up) |
@@ -337,7 +352,7 @@ See `module_port_wiring_v10_3.png` for the drawing. The idea: one fixed socket o
 | 5 | SDA | I2C data, shared with the Sense HAT | 3 |
 | 6 | SCL | I2C clock, shared with the Sense HAT | 5 |
 | 7 | DO | 1 kΩ series resistor, then GPIO17 | 11 |
-| 8 | AO | ADS1115 input A0 | (none, via ADC) |
+| 8 | AO | ADC input A0 (ADS7830 board) | (none, via ADC) |
 | 9 | ID0 | GPIO27 | 13 |
 | 10 | ID1 | GPIO22 | 15 |
 | 11 | ID2 (new in v10.1) | GPIO4 | 7 |
@@ -345,7 +360,7 @@ See `module_port_wiring_v10_3.png` for the drawing. The idea: one fixed socket o
 
 Pins 11, 13 and 15 sit next to each other, which keeps the jumper bundle tidy. Pi pin 7 (GPIO4) and pin 37 (GPIO26) are new in v10.1. Nothing else in the program uses them, and they stay clear of the planned DAC audio pins (GPIO18, 19, 21) and the ISD1820 pins (GPIO5, 6, 13). Check them against your Sense HAT jumpers first: the HAT needs 3V3, 5V, GND, SDA (pin 3), SCL (pin 5) and, going by the script's own pin notes, GPIO23 (pin 16) for the joystick; the program also treats GPIO24 as taken. If your HAT wires already use pin 4 or 17, use the other 5V pin (2) or 3V3 pin (1). If a power pin is taken on both, splice.
 
-**Port board.** A small piece of protoboard on the wrist holds the box header, the ADS1115 breakout, a 1 kΩ resistor in the DO line, a 10 µF capacitor across 5V-GND near the header, and the switch for pin 12. **Switch for pin 12:** a 2N3906 PNP with its emitter on 3.3 V and its collector on port pin 12. Its base goes through 1 kΩ to GPIO26, and a 10 kΩ resistor from base to emitter keeps it off while the Pi boots. GPIO26 LOW = on. It can supply about 30 mA, plenty for the water board. The Pi's SDA/SCL wires come to this board, and the Sense HAT's SDA/SCL jumpers plug into two pass-through pins on it, so one Pi pin feeds both. The ADS1115 (address 0x48) does not clash with the Sense HAT's I2C chips (0x1C, 0x29, 0x46, 0x5C, 0x5F, 0x6A). ADS1115 wiring: VDD to 3.3 V (never 5 V, or its inputs could pass 5 V on), GND, SDA, SCL, ADDR to GND, A0 to port pin 8. A1-A3 stay free for later boards.
+**Port board.** (With the parts on hand the ADC is the Freenove ADS7830 board instead of the ADS1115: wiring at the top, "Built with the parts on hand".) A small piece of protoboard on the wrist holds the box header, the ADS1115 breakout, a 1 kΩ resistor in the DO line, a 10 µF capacitor across 5V-GND near the header, and the switch for pin 12. **Switch for pin 12:** a 2N3906 PNP with its emitter on 3.3 V and its collector on port pin 12. Its base goes through 1 kΩ to GPIO26, and a 10 kΩ resistor from base to emitter keeps it off while the Pi boots. GPIO26 LOW = on. It can supply about 30 mA, plenty for the water board. The Pi's SDA/SCL wires come to this board, and the Sense HAT's SDA/SCL jumpers plug into two pass-through pins on it, so one Pi pin feeds both. The ADS1115 (address 0x48) does not clash with the Sense HAT's I2C chips (0x1C, 0x29, 0x46, 0x5C, 0x5F, 0x6A). ADS1115 wiring: VDD to 3.3 V (never 5 V, or its inputs could pass 5 V on), GND, SDA, SCL, ADDR to GND, A0 to port pin 8. A1-A3 stay free for later boards.
 
 **ID EEPROM (v10.3, recommended for every new adapter).** Put a 24C02 (DIP-8) on the adapter: pin 1 (A0) to **port pin 4** (GND in port 1, pulled high in port 2, so the chip answers at 0x50 or 0x51); pins 2, 3 (A1, A2), 4 (GND) and 7 (WP) to port pin 3 (GND); pin 5 (SDA) to port pin 5; pin 6 (SCL) to port pin 6; pin 8 (VCC) to port pin 1 (3.3 V); a 100 nF capacitor between pins 8 and 4. No pull-up resistors are needed, because the bus already has them. Leave the ID pins open. Program it once with `--write-id <name>` (section "What was new in v10.3"). The Pi checks for it every half second, so plugging an EEPROM adapter in is noticed within about a second.
 
@@ -388,10 +403,10 @@ Why the difference: most boards work from 3.3 V, so powering them from 3.3 V kee
 | Port 2 pin | Signal | Goes to | Pi header pin |
 |---:|---|---|---:|
 | 1-3 | 3.3 V, 5 V, GND | same rails as port 1 | (shared) |
-| 4 | ADDR | **1 kΩ to 3.3 V** (port 1's pin 4 stays on GND) | (none) |
+| 4 | ADDR | **1 kΩ to 3.3 V**, only for EEPROM adapters (port 1's pin 4 stays on GND); with ID jumpers leave it open | (none) |
 | 5, 6 | SDA, SCL | same bus as port 1 | 3, 5 (shared) |
 | 7 | DO | 1 kΩ series resistor, then GPIO10 | 19 |
-| 8 | AO | ADS1115 input A1 | (none, via ADC) |
+| 8 | AO | ADC input A1 (ADS7830 board) | (none, via ADC) |
 | 9 | ID0 | GPIO9 | 21 |
 | 10 | ID1 | GPIO11 | 23 |
 | 11 | ID2 | GPIO8 | 24 |
@@ -401,13 +416,13 @@ Pi pins 19, 21, 23, 24 and 26 sit together, so port 2's five jumpers are one tid
 
 **EEPROM adapters: one wire changes.** The 24C02's A0 (chip pin 1) goes to **port pin 4** instead of GND; A1, A2, GND and WP (chip pins 2, 3, 4, 7) stay on port pin 3. In port 1 that makes 0x50 (pin 4 is GND there), in port 2 it makes 0x51 (pin 4 is pulled high there). Nothing on an adapter is wired to pin 4 otherwise, and the 1 kΩ means a board that did ground pin 4 only draws 3.3 mA. ID-jumper adapters don't change.
 
-**Where the boards go (bracer v5):** each dock compartment takes a small header board (the 2x6 header, its 1 kΩ DO resistor and 10 µF). Port 1's sits in the dock on the port side, port 2's in the new dock on the audio side. The hub board (ADS1115, both 2N3906 switches, the pin 4 strap and the SDA/SCL pass-through) and the motor/buzzer board sit in the new port-side pod. Sizes are in `enclosure/v5/README_bracer_v5.md`.
+**Where the boards go (bracer v5):** each dock compartment takes a small header board (the 2x6 header, its 1 kΩ DO resistor and 10 µF). Port 1's sits in the dock on the port side, port 2's in the new dock on the audio side. The hub board (the ADS7830 board, both 2N3906 switches, the pin 4 strap if you use EEPROMs, and the SDA/SCL pass-through) and the motor/buzzer board sit in the new port-side pod. Sizes are in `enclosure/v5/README_bracer_v5.md`.
 
 **Adapters stay interchangeable.** The same adapter works in either port. A sled goes into dock 2 the same way up as into dock 1 (board facing out), and the sled's plug pocket fixes the plug's orientation, so it can't go in reversed.
 
 **Hot-swapping.** The program is built for it, but the plug is not hot-plug rated: push the sled in straight and fully. For the 5 V MQ boards, plug in with the S view open and watch the warm-up start.
 
-**Without the ADS1115.** Leave it out and the port still works: detection, the DO alerts for thermistor and flame, the S view and the log. Gas and MQ-135 alarm on DO without it, but have no level graph. The water board (and the spare Keyes gas board) shows a yellow X in the S view, because its only output is analog. The water board is then never powered.
+**Without an ADC.** Leave it out and the port still works: detection, the DO alerts for thermistor and flame, the S view and the log. Gas and MQ-135 alarm on DO without it, but have no level graph. The water board (and the spare Keyes gas board) shows a yellow X in the S view, because its only output is analog. The water board is then never powered.
 
 ## 3b. Voice notes: ISD1820 board and gateway capture (v10.5)
 
