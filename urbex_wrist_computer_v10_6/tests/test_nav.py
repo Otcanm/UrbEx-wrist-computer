@@ -49,6 +49,9 @@ check(abs(nav.pos[1] - 30.0) < 0.01 and abs(nav.pos[0]) < 0.01, "30 m north")
 walk(nav, 140 + 20, 90.0)                    # 20 steps east = 15 m
 check(abs(nav.pos[0] - 15.0) < 0.01, "then 15 m east")
 check(len(nav.crumbs) >= 10, "a crumb every few metres (%d)" % len(nav.crumbs))
+rows = open(os.path.join(HOME, "nav_trail.csv")).read().splitlines()
+check(rows[0] == "Timestamp,Heading_deg,Cumulative_Steps,X_m,Y_m" and len(rows) == len(nav.crumbs), "nav_trail.csv: one row per crumb")
+check(abs(float(rows[-1].split(",")[3]) - nav.pos[0]) < 3.1, "nav_trail.csv has X_m / Y_m")
 check(near(nav.start_bearing(), 180 + math.degrees(math.atan2(15, 30)), 0.5), "start is back south-south-west")
 check(abs(nav.start_distance() - math.hypot(15, 30)) < 0.01, "straight-line distance to the start")
 # heading only trusted with the screen level: a hanging arm keeps the last good heading

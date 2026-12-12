@@ -318,6 +318,7 @@ class Navigator:
             if not self.leading_out:
                 if self.crumbs and distance(self.pos, self.crumbs[-1]) >= NAV_CRUMB_SPACING_M:
                     self.crumbs.append([self.pos[0], self.pos[1]])
+                    self.log_crumb(heading)
                     if len(self.crumbs) > NAV_MAX_CRUMBS:
                         self.crumbs = self.crumbs[:1] + self.crumbs[1::2]
             else:
@@ -602,6 +603,20 @@ class Navigator:
         return px
 
     # ---- logging ------------------------------------------------------------
+    def log_crumb(self, heading):
+        """One row per breadcrumb in nav_trail.csv (the site report reads X_m / Y_m by column name)."""
+        try:
+            path = os.path.join(os.path.dirname(self.path), "nav_trail.csv")
+            new = not os.path.exists(path)
+            with open(path, "a") as file:
+                if new:
+                    file.write("Timestamp,Heading_deg,Cumulative_Steps,X_m,Y_m\n")
+                file.write("{},{:.1f},{},{:.2f},{:.2f}\n".format(
+                    time.strftime("%Y-%m-%dT%H:%M:%S"), heading, self.last_steps if self.last_steps is not None else "",
+                    self.pos[0], self.pos[1]))
+        except OSError as exc:
+            self.log("nav trail log: {}".format(exc))
+
     def log_event(self, text):
         try:
             path = os.path.join(os.path.dirname(self.path), "nav_events.csv")

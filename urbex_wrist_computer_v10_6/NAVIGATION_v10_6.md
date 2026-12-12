@@ -28,7 +28,8 @@ when you look at a watch); steps taken with the arm hanging use the last level h
   back to the right corridor; use your own eyes for the last part. "Lead me out" retraces the crumbs in order and skips
   ahead if you are already near an earlier one (a shortcut, or a loop in the route).
 - The trail is saved every 30 s and on every change (`~/urbex_data/nav.json`), so a restart keeps it.
-- The old `X` breadcrumb logger is unchanged and separate.
+- Every breadcrumb is also logged to `~/urbex_data/nav_trail.csv` (Timestamp, Heading_deg, Cumulative_Steps, X_m, Y_m: metres east and north of the start).
+- The old `X` breadcrumb logger (`breadcrumbs.csv`) is unchanged and separate.
 
 ### Finder and exit beacon
 
