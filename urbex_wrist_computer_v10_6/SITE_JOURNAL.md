@@ -77,9 +77,9 @@ report's `media/` folder, so they take no extra space on the SD card and the fol
 USB stick as it is.
 
 **The map is dead reckoning** from the step count and the compass heading of every breadcrumb, marker and
-event, so it drifts. Record breadcrumbs (X view) while you walk for a better trail. If a later program
-version writes `X_m` / `Y_m` (or `East_m` / `North_m`) columns in `breadcrumbs.csv`, the report uses them
-instead.
+event, so it drifts. Record breadcrumbs (X view) while you walk for a better trail. When breadcrumb
+navigation (menu B) has written `nav_trail.csv` (`X_m` / `Y_m` per breadcrumb) during the trip, the map
+uses that trail instead, and its events (`nav_events.csv`) appear in the timeline.
 
 ### Looking at reports on a monitor
 

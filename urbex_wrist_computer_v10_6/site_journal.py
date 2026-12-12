@@ -336,6 +336,8 @@ def collect_trip(data_dir, trip, now=None):
         "readings": rows("wrist_log.csv"),
         "markers": rows("markers.csv"),
         "breadcrumbs": rows("breadcrumbs.csv"),
+        "nav_trail": rows("nav_trail.csv"),        # breadcrumb navigation (menu B): X_m / Y_m per breadcrumb
+        "nav_events": rows("nav_events.csv"),
         "voice": rows("voice_notes.csv"),
         "modules": rows("modules.csv"),
         "tripwire": rows("tripwire_events.csv"),
@@ -373,10 +375,13 @@ def _mean_heading(a, b):
 def compute_trail(data):
     """Trail points [{ts, x, y}] in metres (x east, y north) from the trip's start.
 
-    Uses X_m/Y_m (or East_m/North_m) columns in breadcrumbs.csv if a newer program writes them;
+    Uses the navigation trail (nav_trail.csv, X_m/Y_m) when it has positions, or X_m/Y_m columns in
+    breadcrumbs.csv;
     otherwise walks the step count along the compass heading through every row that has both
     (breadcrumbs, markers, tripwire and safety events)."""
-    crumbs = data["breadcrumbs"]
+    crumbs = data.get("nav_trail") or []
+    if len([r for r in crumbs if _xy_columns(r)]) < 2:
+        crumbs = data["breadcrumbs"]
     direct = [(r["_ts"], _xy_columns(r)) for r in crumbs]
     direct = [(ts, xy) for ts, xy in direct if xy is not None]
     if len(direct) >= 2:
@@ -631,6 +636,8 @@ def render_report(data, data_dir, out_dir, program_version="", now=None):
         events.append((r["_ts"], "safety", "Safety: {}".format(_pretty(r.get("Event"))), "#ff9f40", r))
     for r in data["tripwire"]:
         events.append((r["_ts"], "tripwire", "Tripwire: {}".format(_pretty(r.get("Event"))), "#c77dff", r))
+    for r in data.get("nav_events", []):
+        events.append((r["_ts"], "nav", "Navigation: {}".format(_pretty(r.get("Event"))), "#80deea", r))
     for r in data["modules"]:
         if r.get("Event") != "READING":
             events.append((r["_ts"], "module", "Module {}: {}".format(r.get("Module", ""), _pretty(r.get("Event")).lower()),
@@ -665,7 +672,7 @@ def render_report(data, data_dir, out_dir, program_version="", now=None):
                 detail = '<a href="{}">{}</a>'.format(E(rel), E(item["name"]))
         elif kind in ("typed", "alert"):
             detail = "<pre>{}</pre>".format(E(item["text"].strip() or "(empty)"))
-        elif kind == "safety":
+        elif kind in ("safety", "nav"):
             detail = E(item.get("Detail", ""))
         elif kind == "tripwire":
             detail = "node {} {}".format(E(item.get("Node", "")), E(item.get("State", "")))
