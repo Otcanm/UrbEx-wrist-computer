@@ -297,6 +297,20 @@ CAT_GAS_HYSTERESIS = 0.05         # The ratio must fall this far below a level b
 CAT_VIEW_KEEPS_SCREEN_ON = True   # The Z view stays lit (dim) instead of blanking after AUTO_SLEEP_SECONDS
 BOOT_ANIMATION = True             # Cat logo (ears twitch, two blinks) at start-up, about 3 s
 BOOT_ANIMATION_SPEED = 1.0        # 2.0 = twice as fast. Skipped anyway if a check-in deadline is due or close
+# --- CAT, MORE (moods from the site, tricks, sounds, purr, name, badges, tail timer). Same rule: the cat
+# never draws, sounds or buzzes over an alarm, and an alarm cuts a cat sound or purr off at once.
+CAT_SENSE_SECONDS = 5.0           # How often the cat reads temperature, pressure and light for itself
+CAT_COLD_C = 8.0                  # Below this (calibrated) the cat curls up; it uncurls 1.5 C above it
+CAT_DARK_LEVEL = 6                # Sense HAT v2 light sensor ("clear", 0-255) below this = dark. v1 boards: torch on = dark
+CAT_DUSTY_RATIO = 1.06            # Gas/air module ratio from here up to CAT_WARY_RATIO = dusty air: the cat sneezes
+CAT_SOUNDS = True                 # Meow / purr / chirp / sneeze through the DAC speaker (DOWN to the speaker page to mute)
+CAT_SOUND_VOLUME = 0.25           # 0..1, quieter than the alarm beeps (AUDIO_TONE_VOLUME) on purpose
+CAT_SOUND_GAP_SECONDS = 20.0      # At least this long between cat sounds (petting excepted)
+CAT_PURR_HAPTIC = True            # Soft buzz pattern on the vibration motor (HAPTIC_PIN) = "all OK"
+CAT_PURR_OK_MINUTES = 15          # During a check-in run, an all-OK purr this often while nothing is wrong (0 = off)
+CAT_FLOOR_METERS = 3.0            # Height of one floor for the "floors climbed" badge
+CAT_PERSONALITY = "curious"       # Starting personality: "lazy", "curious" or "brave" (change it in the Z view)
+CAT_NAME = "PIXEL"                # Starting name. --cat-name NAME sets your own (letters, digits, spaces)
 
 # Everything the program writes (logs, markers, photos, videos) lives under this one folder.
 DATA_DIR = os.path.expanduser("~/urbex_data")
@@ -3095,15 +3109,19 @@ def calibrate_magnetometer(duration=20.0):
 # =============================================================================
 alert_outputs = []
 alert_lock = threading.Lock()
+haptic_output = None              # the vibration motor alone (the cat's purr uses it, never the buzzer)
 
 
 def init_alert_outputs():
+    global haptic_output
     for pin in (HAPTIC_PIN, BUZZER_PIN):
         if pin is None:
             continue
         try:
             from gpiozero import OutputDevice
             alert_outputs.append(OutputDevice(pin))
+            if pin == HAPTIC_PIN:
+                haptic_output = alert_outputs[-1]
         except Exception as exc:
             log_error("alert output GPIO{} failed: {}".format(pin, exc))
 
@@ -3113,8 +3131,12 @@ def alert_pattern(pattern, sound=False):
     sound=True (alarms only) also plays the pattern as beeps through the DAC speaker (v10.5)."""
     if sound and AUDIO_ALERT_TONES and audio_out is not None:
         audio_out.play_pattern(pattern)
-    if not alert_outputs or not alert_lock.acquire(False):
+    if not alert_outputs:
         return
+    if not alert_lock.acquire(False):
+        # A cat purr gives way at once (it checks between 40 ms pulses); anything else keeps its turn.
+        if not (cat_purr_yield() and alert_lock.acquire(timeout=0.3)):
+            return
 
     def runner():
         try:
@@ -5994,15 +6016,76 @@ CAT_SPRITES = {
               ".oonnoo.",
               "w.oooo.w",
               "..oooo.."],
+    # --- tricks, site moods, sneezes ---
+    "look_left": [".o....o.",
+                  ".io..oi.",
+                  ".oooooo.",
+                  ".eooeoo.",
+                  "woooooow",
+                  ".oonnoo.",
+                  "w.oooo.w",
+                  "..oooo.."],
+    "look_right": [".o....o.",
+                   ".io..oi.",
+                   ".oooooo.",
+                   ".ooeooe.",
+                   "woooooow",
+                   ".oonnoo.",
+                   "w.oooo.w",
+                   "..oooo.."],
+    "groom_a": [".o....o.",
+                ".io..oi.",
+                ".oooooo.",
+                ".odoodo.",
+                "woooooow",
+                ".oonnoo.",
+                "w.onoddw",
+                "..ooodd."],
+    "groom_b": [".o....o.",
+                ".io..oi.",
+                ".oooooo.",
+                ".odoodo.",
+                "woooooow",
+                ".oonnoo.",
+                "w.oooo.w",
+                "..ooodd."],
+    "nervous": ["........",
+                "oo....oo",
+                ".oeooeo.",
+                ".oeooeo.",
+                "woooooow",
+                ".oonnoo.",
+                "w.oooo.w",
+                "..oooo.."],
+    "curl": ["........",
+             "........",
+             ".o....o.",
+             ".oooooo.",
+             ".odoodo.",
+             "oooooooo",
+             "ddddddoo",
+             ".oooooo."],
+    "sneeze": [".o....o.",
+               ".io..oi.",
+               ".oooooo.",
+               ".odoodo.",
+               "woooooow",
+               ".oonnoo.",
+               "w.ommo.w",
+               "..oooo.."],
 }
 
 
-def cat_pixels(sprite, coat, dark, eye, scale=1.0, shift=0):
-    """One 64-pixel frame from a sprite name. scale dims everything; shift moves it sideways."""
+def cat_pixels(sprite, coat, dark, eye, scale=1.0, shift=0, drop=0):
+    """One 64-pixel frame from a sprite name. scale dims everything; shift moves it sideways,
+    drop moves it down (negative = up)."""
     palette = {".": black, "o": coat, "d": dark, "e": eye, "i": CAT_INNER_EAR, "n": CAT_NOSE,
                "w": CAT_WHISKER, "f": CAT_FANG, "m": CAT_MOUTH, "h": CAT_HEART}
+    rows = CAT_SPRITES[sprite]
     pixels = []
-    for row in CAT_SPRITES[sprite]:
+    for y in range(8):
+        src_y = y - drop
+        row = rows[src_y] if 0 <= src_y < 8 else "........"
         for x in range(8):
             src = x - shift
             char = row[src] if 0 <= src < 8 else "."
@@ -6015,18 +6098,137 @@ def _cat_tint(color, toward, amount):
     return tuple(int(round(c + (t - c) * amount)) for c, t in zip(color, toward))
 
 
+# --- Cat, more: personalities, names, badges, Z-view pages, sounds and the purr ---------------------
+# The cat reads its own sensors (temperature, pressure, light) every CAT_SENSE_SECONDS. Its moods,
+# tricks and badges are display only: the gas thresholds that make it wary or hiss are the same for
+# every personality, and nothing here changes an alarm.
+CAT_PERSONALITIES = {
+    # sleep: x CAT_SLEEP_SECONDS before it naps; gap: seconds between idle tricks; nervous: frets in the dark
+    "lazy": {"sleep": 0.5, "gap": (45.0, 90.0), "tricks": ("groom", "groom", "groom", "mouse"),
+             "nervous": True, "color": (90, 120, 255)},
+    "curious": {"sleep": 1.0, "gap": (12.0, 30.0), "tricks": ("mouse", "mouse", "look", "groom"),
+                "nervous": True, "color": (255, 215, 0)},
+    "brave": {"sleep": 1.0, "gap": (25.0, 50.0), "tricks": ("mouse", "groom", "look"),
+              "nervous": False, "color": (255, 100, 0)},
+}
+CAT_PERSONALITY_ORDER = ("lazy", "curious", "brave")
+CAT_NAMES = ["PIXEL", "MOCHI", "SOOT", "NOVA", "RUST", "ECHO", "GHOST", "BISCUIT"]
+CAT_BADGES = {                    # stat: (tier thresholds, icon colour)
+    "floors": ((10, 50, 100, 500), (0, 200, 255)),
+    "sites": ((1, 5, 10, 25), (0, 220, 90)),
+    "notes": ((1, 10, 25, 50), (200, 120, 255)),
+}
+CAT_BADGE_ORDER = ("floors", "sites", "notes")
+CAT_PAGES = ("cat", "badges", "sound", "personality", "name")   # DOWN steps through them in the Z view
+CAT_PAGE_TIMEOUT = 20.0           # An info page goes back to the cat after this long without a press
+CAT_EYE_NERVOUS = (0, 190, 255)
+CAT_COLD_TINT = (120, 160, 255)
+CAT_MOUSE = (150, 150, 150)
+CAT_MOUSE_TAIL = (255, 150, 170)
+CAT_STAR = (255, 215, 0)
+CAT_TRICK_SECONDS = {"mouse": 4.4, "groom": 3.0, "look": 2.4}
+CAT_SNEEZE_SECONDS = 1.2
+CAT_TICKER_SPEED = 12.0           # Scrolling text on the info pages, columns per second (never blocks the loop)
+CAT_PURR_PATTERN = ((0.04, 0.06),) * 10   # 1 s of soft, quick pulses: nothing like an alarm buzz
+
+CAT_FONT = {                      # 3x5 letters for the info pages
+    "A": (".#.", "#.#", "###", "#.#", "#.#"), "B": ("##.", "#.#", "##.", "#.#", "##."),
+    "C": (".##", "#..", "#..", "#..", ".##"), "D": ("##.", "#.#", "#.#", "#.#", "##."),
+    "E": ("###", "#..", "##.", "#..", "###"), "F": ("###", "#..", "##.", "#..", "#.."),
+    "G": (".##", "#..", "#.#", "#.#", ".##"), "H": ("#.#", "#.#", "###", "#.#", "#.#"),
+    "I": ("###", ".#.", ".#.", ".#.", "###"), "J": ("..#", "..#", "..#", "#.#", ".#."),
+    "K": ("#.#", "#.#", "##.", "#.#", "#.#"), "L": ("#..", "#..", "#..", "#..", "###"),
+    "M": ("#.#", "###", "###", "#.#", "#.#"), "N": ("##.", "#.#", "#.#", "#.#", "#.#"),
+    "O": (".#.", "#.#", "#.#", "#.#", ".#."), "P": ("##.", "#.#", "##.", "#..", "#.."),
+    "Q": (".#.", "#.#", "#.#", "##.", ".##"), "R": ("##.", "#.#", "##.", "#.#", "#.#"),
+    "S": (".##", "#..", ".#.", "..#", "##."), "T": ("###", ".#.", ".#.", ".#.", ".#."),
+    "U": ("#.#", "#.#", "#.#", "#.#", "###"), "V": ("#.#", "#.#", "#.#", "#.#", ".#."),
+    "W": ("#.#", "#.#", "###", "###", "#.#"), "X": ("#.#", "#.#", ".#.", "#.#", "#.#"),
+    "Y": ("#.#", "#.#", ".#.", ".#.", ".#."), "Z": ("###", "..#", ".#.", "#..", "###"),
+    "0": ("###", "#.#", "#.#", "#.#", "###"), "1": (".#.", "##.", ".#.", ".#.", "###"),
+    "2": ("##.", "..#", ".#.", "#..", "###"), "3": ("##.", "..#", ".#.", "..#", "##."),
+    "4": ("#.#", "#.#", "###", "..#", "..#"), "5": ("###", "#..", "##.", "..#", "##."),
+    "6": (".##", "#..", "###", "#.#", "###"), "7": ("###", "..#", ".#.", ".#.", ".#."),
+    "8": ("###", "#.#", "###", "#.#", "###"), "9": ("###", "#.#", "###", "..#", "##."),
+    " ": ("...", "...", "...", "...", "..."), "-": ("...", "...", "###", "...", "..."),
+}
+CAT_SPEAKER = ["........",
+               "..#.....",
+               ".##.....",
+               "###.....",
+               "###.....",
+               ".##.....",
+               "..#.....",
+               "........"]
+CAT_WAVES = ((2, 4), (5, 4), (1, 5), (3, 5), (4, 5), (6, 5), (2, 6), (5, 6))   # (row, col) of the sound waves
+CAT_MUTE_X = ((2, 4), (2, 6), (3, 5), (4, 5), (5, 4), (5, 6))
+
+
+def cat_clean_name(text):
+    text = "".join(ch for ch in str(text).upper() if ch in CAT_FONT).strip()
+    return " ".join(text.split())[:10]
+
+
+def cat_draw_glyph(pixels, char, col, row, color):
+    for dy, line in enumerate(CAT_FONT.get(char, CAT_FONT[" "])):
+        for dx, bit in enumerate(line):
+            x, y = col + dx, row + dy
+            if bit == "#" and 0 <= x < 8 and 0 <= y < 8:
+                pixels[y * 8 + x] = color
+
+
+def cat_ticker_frame(text, color, offset):
+    """Text scrolled `offset` columns to the left, 3x5 letters on rows 1-5. Returns (pixels, finished)."""
+    columns = [None] * 8
+    for char in text:
+        glyph = CAT_FONT.get(char, CAT_FONT[" "])
+        for dx in range(3):
+            columns.append([glyph[dy][dx] == "#" for dy in range(5)])
+        columns.append(None)
+    columns.extend([None] * 8)
+    pixels = [black] * 64
+    for x in range(8):
+        i = offset + x
+        column = columns[i] if 0 <= i < len(columns) else None
+        if column:
+            for dy, lit in enumerate(column):
+                if lit:
+                    pixels[(1 + dy) * 8 + x] = color
+    return pixels, offset >= len(columns) - 8
+
+
 class CatCompanion:
-    """Mood from wrist motion, alerts and the gas ratio. update() once per loop pass, frame(now) to draw.
-    Pure logic: no Sense HAT calls, so it can't block or upset the main loop."""
+    """Mood from wrist motion, alerts, the gas ratio and the site (cold, dark, dust).
+    update() once per loop pass, frame(now) for the cat, view_frame(now) for the Z view with its pages.
+    Pure logic: no Sense HAT calls, so it can't block or upset the main loop. Sounds and purrs it wants
+    go into self.requests; update_cat() plays them only when nothing more important is going on."""
     SLEEP, IDLE, ALERT, WARY, HISS = "SLEEP", "IDLE", "ALERT", "WARY", "HISS"
+    COLD, NERVOUS = "COLD", "NERVOUS"
+    CALM = ("IDLE", "SLEEP", "COLD")
 
     def __init__(self, path=None):
         self.path = path or CAT_FILE
+        data = _load_json(self.path)
         self.coat_index = 0
         try:
-            self.coat_index = int(_load_json(self.path).get("coat", 0)) % len(CAT_COATS)
+            self.coat_index = int(data.get("coat", 0)) % len(CAT_COATS)
         except (TypeError, ValueError):
             pass
+        personality = data.get("personality", CAT_PERSONALITY)
+        self.personality = personality if personality in CAT_PERSONALITIES else "curious"
+        self.custom_name = cat_clean_name(data.get("custom_name", "")) or None
+        self.name = cat_clean_name(data.get("name", CAT_NAME)) or "PIXEL"
+        self.muted = bool(data.get("muted", False))
+        stats = data.get("stats") if isinstance(data.get("stats"), dict) else {}
+        self._stats_seeded = "notes" in stats
+        self.stats = {}
+        for key in CAT_BADGE_ORDER:
+            try:
+                self.stats[key] = max(0, int(stats.get(key, 0)))
+            except (TypeError, ValueError):
+                self.stats[key] = 0
+        self.badges = {key: self._tier(key) for key in CAT_BADGE_ORDER}   # earned before: no fanfare
+        self.requests = []
         self.mood = self.IDLE
         self.mood_since = 0.0
         self.ref = None
@@ -6040,6 +6242,52 @@ class CatCompanion:
         self._blink_until = 0.0
         self._ear_until = 0.0
         self._ear_side = "ear_left"
+        # site moods
+        self.cold = False
+        self.dark = False
+        self.dusty = False
+        self.sneeze_at = None
+        self._next_sneeze = 0.0
+        # tricks
+        self.trick = None             # (kind, started)
+        self._next_trick = None
+        # mission tail, badges
+        self.mission = None           # (seconds left, total seconds) while a check-in run is on
+        self._mission_prev = None
+        self._next_ok_purr = None
+        self._climb = []              # (time, metres) over the last 5 minutes, for floors
+        self._notes_seen = None
+        self.star_until = 0.0
+        # Z view pages
+        self.page = "cat"
+        self.page_since = 0.0
+        self.ticker = None            # (text, colour, started)
+
+    # --- saved settings -----------------------------------------------------
+    def _save(self):
+        _save_json(self.path, {"coat": self.coat_index, "personality": self.personality, "name": self.name,
+                               "custom_name": self.custom_name or "", "muted": self.muted,
+                               "stats": dict(self.stats)})
+
+    def traits(self):
+        return CAT_PERSONALITIES[self.personality]
+
+    def _tier(self, key):
+        return sum(1 for level in CAT_BADGES[key][0] if self.stats[key] >= level)
+
+    def add_stat(self, key, now, amount=1):
+        """Count something for the badges (floors, sites, notes). A new tier: stars and a chirp."""
+        if key not in self.stats or amount <= 0:
+            return False
+        self.stats[key] += int(amount)
+        tier = self._tier(key)
+        new = tier > self.badges[key]
+        if new:
+            self.badges[key] = tier
+            self.star_until = now + 2.5
+            self.requests.append(("sound", "chirp"))
+        self._save()
+        return new
 
     # --- inputs -----------------------------------------------------------
     def _note_motion(self, now, accel):
@@ -6069,10 +6317,53 @@ class CatCompanion:
             level = 0
         self.gas_level = level
 
+    def _note_env(self, now, env):
+        temp = env.get("temp_c")
+        if isinstance(temp, (int, float)):
+            if temp < CAT_COLD_C:
+                self.cold = True
+            elif temp >= CAT_COLD_C + 1.5:
+                self.cold = False
+        if "dark" in env:
+            self.dark = bool(env["dark"])
+        dusty = (self.gas_ratio is not None and self.gas_level == 0 and self.gas_ratio >= CAT_DUSTY_RATIO)
+        if dusty and not self.dusty:
+            self._next_sneeze = now + random.uniform(1.5, 5.0)
+        self.dusty = dusty
+        if "mission" in env:
+            self.mission = env["mission"]
+            running = self.mission is not None
+            if running and self._mission_prev is False:
+                self.add_stat("sites", now)          # a new check-in run = a new site
+            if running and (self._mission_prev is not True or self._next_ok_purr is None):
+                self._next_ok_purr = now + CAT_PURR_OK_MINUTES * 60.0
+            if not running:
+                self._next_ok_purr = None
+            self._mission_prev = running
+        alt = env.get("alt_m")
+        if isinstance(alt, (int, float)):
+            self._climb = [(t, a) for t, a in self._climb if now - t <= 300.0] + [(now, float(alt))]
+            low = min(a for _, a in self._climb)
+            if alt - low >= CAT_FLOOR_METERS:
+                self.add_stat("floors", now)
+                self._climb = [(now, float(alt))]
+        notes = env.get("notes")
+        if isinstance(notes, int):
+            if self._notes_seen is None:
+                if not self._stats_seeded:          # first run: notes taken before the cat could count
+                    self._stats_seeded = True
+                    self.stats["notes"] = max(self.stats["notes"], notes)
+                    self.badges["notes"] = self._tier("notes")
+                    self._save()
+            elif notes > self._notes_seen:
+                self.add_stat("notes", now, notes - self._notes_seen)
+            self._notes_seen = notes
+
     def notify(self, now, seconds=None):
-        """A small event (tripwire armed, module plugged in): perk up briefly and wake."""
+        """A small event (tripwire armed, module plugged in): perk up briefly, wake, and meow."""
         self.alert_until = max(self.alert_until, now + (CAT_PERK_SECONDS if seconds is None else seconds))
         self.last_motion = now
+        self.requests.append(("sound", "meow"))
 
     def poke(self, now):
         """A joystick press in the Z view wakes the cat."""
@@ -6081,38 +6372,141 @@ class CatCompanion:
     def pet(self, now):
         self.poke(now)
         self.happy_until = now + 2.0
+        self.trick = None
+        self.requests.append(("sound", "purr"))
+        self.requests.append(("purr",))
 
     def cycle_coat(self, step):
         self.coat_index = (self.coat_index + step) % len(CAT_COATS)
-        _save_json(self.path, {"coat": self.coat_index})
+        self._save()
         return CAT_COATS[self.coat_index][0]
 
-    def update(self, now, accel=None, alert=False, gas_ratio=None):
+    def cycle_personality(self, step):
+        i = CAT_PERSONALITY_ORDER.index(self.personality)
+        self.personality = CAT_PERSONALITY_ORDER[(i + step) % len(CAT_PERSONALITY_ORDER)]
+        self._next_trick = None
+        self._save()
+        return self.personality
+
+    def names(self):
+        return ([self.custom_name] if self.custom_name and self.custom_name not in CAT_NAMES else []) + CAT_NAMES
+
+    def cycle_name(self, step):
+        names = self.names()
+        i = names.index(self.name) if self.name in names else -1
+        self.name = names[(i + step) % len(names)]
+        self._save()
+        return self.name
+
+    def set_name(self, text):
+        name = cat_clean_name(text)
+        if not name:
+            return None
+        self.name = self.custom_name = name
+        self._save()
+        return name
+
+    def toggle_mute(self):
+        self.muted = not self.muted
+        self._save()
+        if not self.muted:
+            self.requests.append(("sound", "mrrp"))   # "I can talk again"
+        return self.muted
+
+    def take_requests(self):
+        out, self.requests = self.requests, []
+        return out
+
+    def update(self, now, accel=None, alert=False, gas_ratio=None, env=None):
         self._note_motion(now, accel)
         self._note_gas(gas_ratio)
+        self._note_env(now, env or {})
         if alert:
             self.alert_until = max(self.alert_until, now + CAT_ALERT_SECONDS)
             self.last_motion = now
+        elif self._alert_prev:
+            self.requests.append(("sound", "mrrp"))   # all clear: a soft trill, never during the alarm
         self._alert_prev = bool(alert)
+        traits = self.traits()
         if self.gas_level == 2:
             mood = self.HISS
         elif alert or now < self.alert_until:
             mood = self.ALERT
         elif self.gas_level == 1:
             mood = self.WARY
-        elif self.last_motion is not None and now - self.last_motion >= CAT_SLEEP_SECONDS:
+        elif self.dark and traits["nervous"]:
+            mood = self.NERVOUS                       # too jumpy to nap
+        elif (self.last_motion is not None
+              and now - self.last_motion >= CAT_SLEEP_SECONDS * traits["sleep"]):
             mood = self.SLEEP
+        elif self.cold:
+            mood = self.COLD
         else:
             mood = self.IDLE
         if mood != self.mood:
             self.mood, self.mood_since = mood, now
             self._next_blink = now + random.uniform(2.0, 5.0)
+            self.trick = None
+            self._next_trick = None
+        # sneezes (dusty air) in the calm-ish moods
+        if self.sneezing(now):
+            pass
+        elif self.dusty and mood in (self.IDLE, self.COLD, self.NERVOUS) and now >= self._next_sneeze:
+            self.sneeze_at = now
+            self._next_sneeze = now + random.uniform(10.0, 25.0)
+            self.requests.append(("sound", "sneeze"))
+        # idle tricks
+        if mood == self.IDLE:
+            if self.trick is not None and now - self.trick[1] >= CAT_TRICK_SECONDS[self.trick[0]]:
+                self.trick = None
+            if self._next_trick is None:
+                self._next_trick = now + random.uniform(*traits["gap"])
+            elif (self.trick is None and now >= self._next_trick and now >= self.happy_until
+                  and not self.sneezing(now)):
+                kinds = [k for k in traits["tricks"] if not (k == "mouse" and self.mission is not None)]
+                kind = random.choice(kinds or ["groom"])   # the mouse runs on the tail's row
+                self.trick = (kind, now)
+                self._next_trick = now + CAT_TRICK_SECONDS[kind] + random.uniform(*traits["gap"])
+        # all-OK purr during a check-in run
+        if (self._next_ok_purr is not None and CAT_PURR_OK_MINUTES > 0 and now >= self._next_ok_purr):
+            if mood in self.CALM and not alert and self.gas_level == 0:
+                self.requests.append(("purr",))
+            self._next_ok_purr = now + CAT_PURR_OK_MINUTES * 60.0
         return mood
+
+    def sneezing(self, now):
+        return self.sneeze_at is not None and 0 <= now - self.sneeze_at < CAT_SNEEZE_SECONDS
 
     # --- drawing ------------------------------------------------------------
     def frame(self, now):
         _, coat, dark = CAT_COATS[self.coat_index]
+        pixels = self._face(now, coat, dark)
+        if self.mission is not None:
+            self._draw_tail(pixels, now, coat, dark)
+        if now < self.star_until:                     # a new badge: gold sparkles in the corners
+            on = int(now * 6) % 2
+            for i in ((0, 16) if on else (7, 23)):
+                pixels[i] = CAT_STAR
+        return pixels
+
+    def _draw_tail(self, pixels, now, coat, dark):
+        """Bottom row = the tail: full at the start of a check-in run, one pixel left near the deadline."""
+        left, total = self.mission
+        frac = max(0.0, min(1.0, left / total)) if total > 0 else 0.0
+        length = int(math.ceil(8 * frac)) if left > 0 else 0
+        scale = 0.35 if self.mood == self.SLEEP else 1.0
+        for x in range(8):
+            color = black
+            if x < length:
+                color = coat
+                if x == length - 1 and (frac > 0.25 or int(now * 2) % 2):
+                    color = dark                      # striped tip; it flicks in the last quarter
+            pixels[56 + x] = scale_color(color, scale) if scale != 1.0 else color
+
+    def _face(self, now, coat, dark):
         if self.mood == self.SLEEP:
+            if self.cold:
+                coat = _cat_tint(coat, CAT_COLD_TINT, 0.25)
             breathe = 0.30 + 0.08 * math.sin(now * 2 * math.pi / 4.0)
             pixels = cat_pixels("sleep", coat, dark, CAT_EYE_IDLE, scale=breathe)
             step = int((now - self.mood_since) / 0.6) % 6          # a "z" drifting along the top row
@@ -6129,8 +6523,23 @@ class CatCompanion:
         if self.mood == self.ALERT:
             sprite = "alert" if int(now * 2.5) % 4 else "open"      # wide eyes, ears flick now and then
             return cat_pixels(sprite, coat, dark, CAT_EYE_ALERT)
+        if self.mood == self.COLD:
+            coat = _cat_tint(coat, CAT_COLD_TINT, 0.25)
+        if self.sneezing(now):
+            phase = now - self.sneeze_at
+            if phase < 0.6:
+                return cat_pixels("blink", coat, dark, CAT_EYE_IDLE, drop=-1)   # "ah... ah..."
+            return cat_pixels("sneeze", coat, dark, CAT_EYE_IDLE, shift=(-1, 1)[int(now * 10) % 2])
+        if self.mood == self.NERVOUS:
+            shake = (-1, 1)[int(now * 14) % 2] if (now % 3.0) < 0.35 else 0
+            return cat_pixels("nervous", coat, dark, CAT_EYE_NERVOUS, shift=shake)
+        if self.mood == self.COLD:
+            shiver = (-1, 1)[int(now * 16) % 2] if (now % 2.5) < 0.3 else 0
+            return cat_pixels("curl", coat, dark, CAT_EYE_IDLE, shift=shiver)
         if now < self.happy_until:
             return cat_pixels("happy", coat, dark, CAT_EYE_IDLE)
+        if self.trick is not None and now - self.trick[1] < CAT_TRICK_SECONDS[self.trick[0]]:
+            return self._trick_frame(self.trick[0], now - self.trick[1], coat, dark)
         # IDLE: blink every few seconds, twitch an ear now and then
         if now >= self._next_blink:
             if random.random() < 0.3:
@@ -6145,8 +6554,126 @@ class CatCompanion:
             return cat_pixels(self._ear_side, coat, dark, CAT_EYE_IDLE)
         return cat_pixels("open", coat, dark, CAT_EYE_IDLE)
 
+    def _trick_frame(self, kind, phase, coat, dark):
+        if kind == "groom":                           # licks a paw
+            return cat_pixels("groom_a" if int(phase / 0.35) % 2 == 0 else "groom_b", coat, dark, CAT_EYE_IDLE)
+        if kind == "look":                            # looks left, then right
+            sprite = ("look_left", "look_left", "open", "look_right", "look_right", "open")[min(5, int(phase / 0.4))]
+            return cat_pixels(sprite, coat, dark, CAT_EYE_IDLE)
+        # mouse: runs right along the bottom row, back again, the cat watches and pounces
+        if phase < 1.6:
+            mouse_x, facing = int(phase / 0.2), 1
+        elif phase < 3.0:
+            mouse_x, facing = 7 - int((phase - 1.6) / 0.2), -1
+        else:
+            mouse_x, facing = None, 0
+        if mouse_x is not None:
+            sprite = "look_left" if mouse_x < 3 else "look_right" if mouse_x > 4 else "open"
+            pixels = cat_pixels(sprite, coat, dark, CAT_EYE_IDLE)
+            pixels[56:64] = [black] * 8
+            pixels[56 + max(0, min(7, mouse_x))] = CAT_MOUSE
+            tail = mouse_x - facing
+            if 0 <= tail < 8:
+                pixels[56 + tail] = CAT_MOUSE_TAIL
+            return pixels
+        if phase < 3.4:
+            return cat_pixels("alert", coat, dark, CAT_EYE_IDLE, drop=1)     # pounce!
+        return cat_pixels("blink", coat, dark, CAT_EYE_IDLE)                 # pleased with itself
+
+    # --- Z view pages ---------------------------------------------------------
+    def press(self, direction, now):
+        """Z view joystick. DOWN = next page. Cat page: UP pets, LEFT/RIGHT coat. Badges: UP reads them out.
+        Speaker: any of UP/LEFT/RIGHT mutes / unmutes. Personality and name: LEFT/RIGHT change, UP reads it."""
+        self.poke(now)
+        self.ticker = None
+        if direction == "down":
+            self.page = CAT_PAGES[(CAT_PAGES.index(self.page) + 1) % len(CAT_PAGES)]
+            self.page_since = now
+            return self.page
+        self.page_since = now
+        step = 1 if direction == "right" else -1
+        if self.page == "cat":
+            if direction == "up":
+                self.pet(now)
+            elif direction in ("left", "right"):
+                self.cycle_coat(step)
+        elif self.page == "badges":
+            if direction == "up":
+                text = " ".join("{} {}".format(k.upper(), self.stats[k]) for k in CAT_BADGE_ORDER)
+                self.ticker = (text, CAT_STAR, now)
+        elif self.page == "sound":
+            self.toggle_mute()
+        elif self.page == "personality":
+            if direction in ("left", "right"):
+                self.cycle_personality(step)
+            self.ticker = (self.personality.upper(), self.traits()["color"], now)
+        elif self.page == "name":
+            if direction in ("left", "right"):
+                self.cycle_name(step)
+            self.ticker = (self.name, CAT_COATS[self.coat_index][1], now)
+        return self.page
+
+    def view_frame(self, now):
+        if self.page != "cat" and now - self.page_since > CAT_PAGE_TIMEOUT:
+            self.page, self.ticker = "cat", None
+        if self.ticker is not None:
+            text, color, started = self.ticker
+            pixels, done = cat_ticker_frame(text, color, int((now - started) * CAT_TICKER_SPEED))
+            if not done:
+                return pixels
+            self.ticker = None
+        if self.page == "badges":
+            return self._badges_frame()
+        if self.page == "sound":
+            return self._sound_frame()
+        if self.page == "personality":
+            pixels = [black] * 64
+            color = self.traits()["color"]
+            cat_draw_glyph(pixels, self.personality[0].upper(), 2, 1, color)
+            for i, key in enumerate(CAT_PERSONALITY_ORDER):
+                pixels[56 + 1 + 2 * i] = color if key == self.personality else (30, 30, 30)
+            return pixels
+        if self.page == "name":
+            coat = CAT_COATS[self.coat_index][1]
+            pixels = [black] * 64
+            cat_draw_glyph(pixels, self.name[0], 2, 1, coat)
+            pixels[1], pixels[6] = coat, coat         # two little ears
+            return pixels
+        return self.frame(now)
+
+    def _badges_frame(self):
+        """Three rows of badges: floors (blue), sites (green), notes (purple). Gold = earned tier."""
+        pixels = [black] * 64
+        for i, key in enumerate(CAT_BADGE_ORDER):
+            top = i * 3
+            icon = CAT_BADGES[key][1]
+            for dy in (0, 1):
+                y = top + dy
+                if y > 7:
+                    continue
+                pixels[y * 8] = pixels[y * 8 + 1] = icon
+                for tier in range(4):
+                    pixels[y * 8 + 3 + tier] = CAT_STAR if tier < self.badges[key] else (30, 30, 30)
+        return pixels
+
+    def _sound_frame(self):
+        pixels = [black] * 64
+        for y, row in enumerate(CAT_SPEAKER):
+            for x, bit in enumerate(row):
+                if bit == "#":
+                    pixels[y * 8 + x] = white
+        for y, x in (CAT_MUTE_X if self.muted else CAT_WAVES):
+            pixels[y * 8 + x] = red if self.muted else green
+        return pixels
+
 
 cat = None                        # CatCompanion, created at startup
+_cat_env = {}
+_cat_env_at = -1e9
+_cat_light_ok = None              # None = not tried yet, False = no light sensor (Sense HAT v1)
+_cat_last_sound = -1e9
+_cat_purr_running = False
+_cat_purr_stop = threading.Event()
 
 
 def cat_alert_now(now):
@@ -6155,6 +6682,11 @@ def cat_alert_now(now):
                 or (checkin is not None and checkin.headsup_active(now))
                 or (tripwire is not None and tripwire.alarm_active)
                 or (module_port is not None and module_port.alert_active))
+
+
+def cat_quiet_now(now):
+    """The cat stays silent and still while any alarm, alert, heads-up or SOS is on."""
+    return bool(cat_alert_now(now) or sos_active)
 
 
 def cat_gas_ratio():
@@ -6167,13 +6699,76 @@ def cat_gas_ratio():
     return snap["value"]
 
 
+def cat_light_level():
+    """Sense HAT v2 light sensor ("clear" channel, 0-255), or None on a v1 board."""
+    global _cat_light_ok
+    if _cat_light_ok is False:
+        return None
+    try:
+        sensor = sense.colour
+        if _cat_light_ok is None:
+            sensor.gain = 16
+            sensor.integration_cycles = 64
+            _cat_light_ok = True
+        return float(sensor.clear)
+    except Exception:
+        _cat_light_ok = False
+        return None
+
+
+def cat_note_count():
+    count = len(voice.notes) if voice is not None else 0
+    try:
+        count += sum(1 for name in os.listdir(KEYBOARD_TEXT_DIR)
+                     if name.startswith("typed_") and name.endswith(".txt"))
+    except OSError:
+        pass
+    return count
+
+
+def cat_environment(now):
+    """What the cat knows about the site. Sensors every CAT_SENSE_SECONDS, the check-in every pass."""
+    global _cat_env, _cat_env_at
+    if now - _cat_env_at >= CAT_SENSE_SECONDS:
+        _cat_env_at = now
+        env = {}
+        try:
+            env["temp_c"] = get_calibrated_temp()
+        except Exception:
+            pass
+        try:
+            pressure = sense.get_pressure()
+            if pressure > 0:
+                env["alt_m"] = 44330.0 * (1.0 - (pressure / 1013.25) ** 0.1903)
+        except Exception:
+            pass
+        level = cat_light_level()
+        torch = bool(torch_overlay or (in_sensor_view and menu_items[current_index][0] == "L"))
+        env["dark"] = torch or (level is not None and level < CAT_DARK_LEVEL)
+        env["notes"] = cat_note_count()
+        _cat_env = env
+    else:
+        _cat_env = {k: v for k, v in _cat_env.items() if k == "dark"}   # don't recount floors or notes
+    env = dict(_cat_env)
+    if checkin is not None and checkin.state == CheckInTimer.RUNNING:
+        env["mission"] = (checkin.remaining(now), checkin.total)
+    else:
+        env["mission"] = None
+    return env
+
+
 def update_cat(now=None):
     """Once per loop pass. Never raises: a cat problem must never stop the safety code."""
     if cat is None:
         return
     now = time.time() if now is None else now
     try:
-        cat.update(now, last_accel, cat_alert_now(now), cat_gas_ratio())
+        cat.update(now, last_accel, cat_alert_now(now), cat_gas_ratio(), cat_environment(now))
+        for request in cat.take_requests():
+            if request[0] == "sound":
+                cat_play_sound(request[1], now)
+            elif request[0] == "purr":
+                cat_purr_haptic(now)
     except Exception as exc:
         log_error("cat: {}".format(exc))
 
@@ -6184,26 +6779,168 @@ def cat_notify(now=None):
 
 
 def draw_cat():
-    """Z view: the pixel cat."""
+    """Z view: the pixel cat and its info pages."""
     sense.low_light = True
     if cat is None:
         sense.clear()
         return
-    sense.set_pixels(cat.frame(time.time()))
+    sense.set_pixels(cat.view_frame(time.time()))
 
 
 def cat_view_press(direction, now=None):
-    """Z view: UP pets the cat, LEFT/RIGHT change its coat (saved). Any press wakes it."""
+    """Z view: DOWN = next page (cat, badges, speaker, personality, name). Cat page: UP pets, LEFT/RIGHT
+    change its coat (saved). Any press wakes it."""
     if cat is None:
         return
     now = time.time() if now is None else now
-    if direction == "up":
-        cat.pet(now)
-    elif direction in ("left", "right"):
-        cat.cycle_coat(1 if direction == "right" else -1)
-        cat.poke(now)
-    else:
-        cat.poke(now)
+    was_muted = cat.muted
+    cat.press(direction, now)
+    if cat.muted and not was_muted and audio_out is not None and audio_out.playing("cat"):
+        audio_out.stop()
+    for request in cat.take_requests():
+        if request[0] == "sound":
+            cat_play_sound(request[1], now, force=True)
+        elif request[0] == "purr":
+            cat_purr_haptic(now)
+
+
+# --- cat sounds: made once as small WAV files, played through the same DAC as the alarm beeps -------
+# AudioOut plays one sound at a time and an alarm beep stops whatever is playing, so a meow can never
+# hold up or cover an alarm. The cat also only starts a sound when nothing else is playing.
+def _cat_sound_samples(kind, rate=16000):
+    amp = 32767 * max(0.0, min(1.0, CAT_SOUND_VOLUME))
+    rng = random.Random(7)
+    out = array.array("h")
+
+    def voice_part(seconds, f_start, f_peak, f_end, wobble=0.0, wobble_hz=0.0, gain=1.0):
+        n = int(seconds * rate)
+        phase = 0.0
+        for i in range(n):
+            x = i / float(n)
+            f = (f_start + (f_peak - f_start) * (x / 0.4)) if x < 0.4 else (f_peak + (f_end - f_peak) * ((x - 0.4) / 0.6))
+            phase += 2 * math.pi * f / rate
+            env = min(1.0, i / (0.03 * rate)) * min(1.0, (n - i) / (0.08 * rate))
+            if wobble:
+                env *= 1.0 - wobble * (0.5 + 0.5 * math.sin(2 * math.pi * wobble_hz * i / rate))
+            s = math.sin(phase) + 0.45 * math.sin(2 * phase) + 0.2 * math.sin(3 * phase)
+            out.append(int(amp * gain * env * s / 1.65))
+
+    def noise(seconds, gain=1.0, smooth=0.0, pulse_hz=0.0):
+        n = int(seconds * rate)
+        level = 0.0
+        for i in range(n):
+            level = smooth * level + (1.0 - smooth) * rng.uniform(-1.0, 1.0)
+            env = min(1.0, i / (0.01 * rate)) * min(1.0, (n - i) / (0.05 * rate))
+            if pulse_hz:
+                env *= max(0.0, math.sin(math.pi * ((i * pulse_hz / rate) % 1.0))) ** 2
+            out.append(int(amp * gain * env * max(-1.0, min(1.0, level * (3.0 if smooth else 1.0)))))
+
+    if kind == "meow":
+        voice_part(0.55, 520, 880, 480)
+    elif kind == "mrrp":
+        voice_part(0.28, 480, 700, 640, wobble=0.7, wobble_hz=28)
+    elif kind == "chirp":
+        voice_part(0.12, 700, 1300, 1300)
+        out.extend([0] * int(0.06 * rate))
+        voice_part(0.14, 800, 1500, 1400)
+    elif kind == "purr":
+        for breath in range(2):                     # in, out
+            noise(0.6, gain=0.9 if breath == 0 else 0.7, smooth=0.92, pulse_hz=26)
+            out.extend([0] * int(0.08 * rate))
+    elif kind == "sneeze":
+        voice_part(0.22, 380, 520, 560, gain=0.6)
+        out.extend([0] * int(0.05 * rate))
+        noise(0.18, gain=0.8)
+    return out
+
+
+def cat_sound_file(kind):
+    path = os.path.join(VOICE_DIR, ".cat_{}.wav".format(kind))
+    if not os.path.exists(path):
+        os.makedirs(VOICE_DIR, exist_ok=True)
+        write_wav(path, 16000, _cat_sound_samples(kind))
+    return path
+
+
+def cat_play_sound(kind, now=None, force=False):
+    """Play a cat sound if it is allowed right now. force skips the gap (a press in the Z view)."""
+    global _cat_last_sound
+    now = time.time() if now is None else now
+    if not (CAT_SOUNDS and cat is not None and not cat.muted):
+        return False
+    if audio_out is None or not audio_out.available or audio_out.playing():
+        return False                                # an alarm beep or a voice note is playing
+    if voice is not None and voice.busy():
+        return False
+    if cat_quiet_now(now):
+        return False
+    if not force and kind != "purr" and now - _cat_last_sound < CAT_SOUND_GAP_SECONDS:
+        return False
+    try:
+        path = cat_sound_file(kind)
+    except Exception as exc:
+        log_error("cat sound: {}".format(exc))
+        return False
+    _cat_last_sound = now
+    return audio_out.play_file(path, kind="cat")
+
+
+def cat_purr_yield():
+    """Called by alert_pattern when the motor is busy: stop a purr so the alarm buzz gets the motor."""
+    if _cat_purr_running:
+        _cat_purr_stop.set()
+        return True
+    return False
+
+
+def cat_purr_haptic(now=None):
+    """Soft purr on the vibration motor (never the buzzer) = all OK. Never over an alarm."""
+    global _cat_purr_running
+    now = time.time() if now is None else now
+    device = haptic_output
+    if not CAT_PURR_HAPTIC or device is None or cat_quiet_now(now):
+        return False
+    if not alert_lock.acquire(False):
+        return False                                # an alarm pattern is using the motor
+    _cat_purr_stop.clear()
+    _cat_purr_running = True
+
+    def runner():
+        global _cat_purr_running
+        try:
+            for on_s, off_s in CAT_PURR_PATTERN:
+                if _cat_purr_stop.is_set():
+                    break
+                device.on()
+                time.sleep(on_s)
+                device.off()
+                if _cat_purr_stop.wait(off_s):
+                    break
+        finally:
+            try:
+                device.off()
+            finally:
+                _cat_purr_running = False
+                alert_lock.release()
+
+    threading.Thread(target=runner, daemon=True).start()
+    return True
+
+
+def cat_cli(argv):
+    """--cat-name NAME / --cat-personality lazy|curious|brave: save it for the cat, then exit."""
+    c = CatCompanion()
+    if argv[1] == "--cat-name":
+        name = c.set_name(" ".join(argv[2:])) if len(argv) > 2 else None
+        print("cat name: {}".format(name) if name else "usage: --cat-name NAME (letters, digits, spaces)")
+        return 0 if name else 2
+    if len(argv) < 3 or argv[2].lower() not in CAT_PERSONALITIES:
+        print("usage: --cat-personality " + "|".join(CAT_PERSONALITY_ORDER))
+        return 2
+    c.personality = argv[2].lower()
+    c._save()
+    print("cat personality: {}".format(c.personality))
+    return 0
 
 
 # =============================================================================
@@ -6432,6 +7169,8 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] in ("--write-id", "--read-id"):
         sense.clear()
         sys.exit(module_id_tool(sys.argv))
+    if len(sys.argv) > 1 and sys.argv[1] in ("--cat-name", "--cat-personality"):
+        sys.exit(cat_cli(sys.argv))
     if len(sys.argv) > 1 and sys.argv[1] == "--report":    # site reports, e.g. on the Pi's desktop
         if site_journal is None:
             print("site_journal.py is missing: copy it next to this program")
