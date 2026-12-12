@@ -475,6 +475,7 @@ The main menu uses the Sense HAT joystick to move through these 22 modes. The le
 | **D** | Digital level | Uses the accelerometer to show wrist/device tilt and a level indication |
 | **P** | Waypoint | UP stores the current compass heading; DOWN clears it; display points toward the stored heading |
 | **X** | Breadcrumbs | UP toggles breadcrumb recording; DOWN stops it; logs heading and cumulative step count |
+| **B** | Navigation | Way back out (trail), silent compass, node finder and exit beacon. LEFT/RIGHT pick the page. See `NAVIGATION_v10_6.md` |
 | **M** | Exploration markers | UP records point of interest, RIGHT caution, LEFT discovery, DOWN general note |
 | **R** | Tripwire remote/status | Displays both ESP32 nodes' state/link/battery (one half of the centre block each); UP arm, DOWN disarm, LEFT acknowledge/silence, RIGHT identify |
 | **S** | Sensor module | Shows the plugged-in sensor board, its alarm output and the last 8 s of readings; LEFT/RIGHT choose the board by hand, UP calibrates, DOWN inverts DO. See section 5b |
@@ -687,6 +688,7 @@ The program creates `~/urbex_data` and stores its data there:
 | `~/urbex_data/wrist_log.csv` | Timestamp, temperature, humidity, pressure, relative elevation, step count, estimated distance; appended about every 5 seconds |
 | `~/urbex_data/markers.csv` | Timestamp, marker label, step count, compass heading |
 | `~/urbex_data/breadcrumbs.csv` | Timestamp, compass heading, cumulative steps; recorded about every 5 seconds while enabled |
+| `~/urbex_data/nav.json`, `nav_events.csv` | Navigation trail (breadcrumb positions in metres from the start) and its events: TRAIL_START, LEAD_OUT, SCAN results |
 | `~/urbex_data/tripwire_events.csv` | Tripwire event, node state/battery/sensor values, steps, and heading |
 | `~/urbex_data/modules.csv` | Sensor-module events (INSERTED, REMOVED, ALERT_x, ACK_x, CLEAR_x, BASELINE) and a READING row every 5 s: board, how it was chosen, raw DO, DO active, AO volts, value (°C, flame strength 0-1, water wet fraction 0-1, or gas x baseline), steps |
 | `~/urbex_data/module_settings.json` | Sensor-module hand choice, DO inversions and thermistor offset |
