@@ -1086,6 +1086,8 @@ def draw_humidity():
     humidity = sense.get_humidity()
     humidity_leds = max(0, min(64, int(64 * humidity / 100)))
     pixels = [green if i < humidity_leds else white for i in range(64)]
+    if extras is not None:
+        extras.decorate_humidity(pixels)      # mould warning block, top right (urbex_env_motion.py)
     sense.set_pixels(pixels)
 
 
@@ -3288,6 +3290,7 @@ class TripwireLink:
         self.reload_ack = False
         self.events = queue.Queue()
         self._last_logged_error = None
+        self.last_packet_node = None  # nav: the gateway's "Q<rssi>" line belongs to the packet just before it
         self.audio_sink = None        # v10.5: VoiceNotes gets the gateway's "A..." audio lines here
         self.write_lock = threading.Lock()
 
@@ -3434,9 +3437,16 @@ class TripwireLink:
             except (ValueError, UnicodeDecodeError):
                 return
             packet = parse_packet(raw)
+            self.last_packet_node = packet["node"] if packet is not None else None
             if packet is not None:
                 self._handle_packet(packet)
                 self._send_pending(min_gap=0.3)  # a command may still be waiting for the node
+        elif line[:1] == b"Q" and nav is not None and self.last_packet_node is not None:
+            try:                                 # v11.3 gateway: RSSI (dBm) of the packet just above
+                nav.rssi(int(line[1:].decode("ascii")), node=self.last_packet_node)
+            except (ValueError, UnicodeDecodeError):
+                pass
+            self.last_packet_node = None
         elif line[:1] == b"A" and self.audio_sink is not None:
             try:
                 self.audio_sink(line)
@@ -3539,6 +3549,10 @@ class TripwireLink:
 
     def _handle_packet(self, pkt):
         now = time.time()
+        if nav is not None:               # navigation finder sees every node, beacons included
+            nav.heard(pkt["node"], pkt["state"], pkt["batt_mv"], now)
+        if pkt["state"] == STATE_BEACON:  # exit beacon (BEACON_ONLY node): navigation only, never an alarm
+            return
         with self.lock:
             nid = pkt["node"]
             rec = self.nodes.get(nid)
@@ -4897,6 +4911,8 @@ def write_alert_report(kind, detail):
     path = os.path.join(DATA_DIR, "alert_{}_{}.txt".format(kind.lower(), stamp.strftime("%Y%m%d_%H%M%S")))
     lines = ["URBEX WRIST ALERT: {}".format(kind), "Time: {}".format(stamp.isoformat(timespec="seconds")),
              "Detail: {}".format(detail), "Program: {}".format(PROGRAM_VERSION)]
+    if journal is not None and journal.current is not None:
+        lines.append("Site: {} (trip started {})".format(journal.current["site"], journal.current["start"]))
     if checkin is not None and checkin.started:
         lines.append("Check-in timer started: {}".format(CheckInTimer._clock(checkin.started)))
     if checkin is not None and checkin.deadline is not None:
@@ -6927,6 +6943,30 @@ def cat_cli(argv):
     return 0
 
 
+# =============================================================================
+# MOULD WARNING, AUTO-ROTATE, WRIST GESTURES (logic in urbex_env_motion.py, next to this file)
+# Missing file = these features are off and everything else runs as before.
+# =============================================================================
+try:
+    import sys as _sys
+    _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import urbex_env_motion as envmotion
+except Exception as _exc:
+    envmotion = None
+    log_error("urbex_env_motion.py not loaded: {}".format(_exc))
+extras = None                     # envmotion.Extras, created at startup
+
+
+def update_extras(now=None):
+    if extras is not None:
+        extras.update(now)            # catches its own errors
+
+
+def remap_stick(events):
+    """Joystick directions follow the auto-rotated picture."""
+    return extras.remap(events) if extras is not None else events
+
+
 BOOT_FRAMES = [                   # (sprite or None for dark, seconds, brightness)
     (None, 0.15, 1.0),
     ("blink", 0.12, 0.3), ("blink", 0.12, 0.6), ("blink", 0.30, 1.0),
@@ -6980,6 +7020,71 @@ def play_boot_animation():
         return False
 
 
+# --- Navigation (menu B): trail back out, silent compass, node finder. Logic lives in urbex_nav.py ---
+import sys as _sys
+_sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import urbex_nav
+STATE_BEACON = urbex_nav.STATE_BEACON
+nav = urbex_nav.Navigator(os.path.join(DATA_DIR, "nav.json"), log=log_error)
+
+
+def update_nav():
+    try:
+        nav.update(time.time(), step_count, last_accel, get_tilt_compensated_heading)
+    except Exception as exc:          # navigation must never hold up the safety code
+        log_error("nav: {}".format(exc))
+
+
+def draw_nav():
+    now = time.time()
+    banner = nav.banner_letter(now)
+    if banner is not None:
+        sense.show_letter(banner[0], text_colour=banner[1], back_colour=black)
+        return
+    try:
+        heading = get_tilt_compensated_heading()
+    except Exception:
+        heading = None
+    sense.set_pixels(nav.frame(now, heading))
+
+
+# --- SITE JOURNAL + SITE REPORT (menu letter "J"): logic lives in site_journal.py next to this file.
+# Pick a site at trip start; everything written while the trip runs is filed under it by time, and
+# ending the trip writes an offline HTML report to ~/urbex_data/reports/. Missing file = no J view.
+SITE_JOURNAL_ENABLED = True
+try:
+    import sys as _sys
+    _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import site_journal
+except Exception as _exc:
+    site_journal = None
+    log_error("site journal unavailable: {}".format(_exc))
+journal = None                    # site_journal.SiteJournal, created at startup
+journal_view = None
+
+
+def init_site_journal():
+    global journal, journal_view
+    if not SITE_JOURNAL_ENABLED or site_journal is None:
+        return False
+    journal = site_journal.SiteJournal(DATA_DIR)
+    job = site_journal.ReportJob(DATA_DIR, journal, PROGRAM_VERSION, on_error=log_error)
+    journal_view = site_journal.JournalView(journal, sense, job, DATA_DIR)
+    return True
+
+
+def draw_journal():
+    if journal_view is None:
+        sense.show_letter("J", text_colour=red, back_colour=black)   # red J = site_journal.py missing
+        return
+    journal_view.draw(time.time())
+
+
+def journal_view_press(direction):
+    if journal_view is not None:
+        journal_view.press(direction, time.time())
+
+
 menu_items = [
     ("K", white, draw_time_tools),
     ("T", red, draw_temp),
@@ -6993,7 +7098,9 @@ menu_items = [
     ("D", cyan, draw_digital_level),
     ("P", green, draw_waypoint),
     ("X", yellow, draw_breadcrumb),
+    ("B", deep_sky_blue, draw_nav),
     ("M", magenta, draw_safety_marker),
+    ("J", sky_blue, draw_journal),
     ("R", red, draw_tripwire),
     ("S", coral, draw_module),
     ("Y", orchid, draw_keyboard),
@@ -7064,6 +7171,11 @@ if __name__ == "__main__":
         sys.exit(module_id_tool(sys.argv))
     if len(sys.argv) > 1 and sys.argv[1] in ("--cat-name", "--cat-personality"):
         sys.exit(cat_cli(sys.argv))
+    if len(sys.argv) > 1 and sys.argv[1] == "--report":    # site reports, e.g. on the Pi's desktop
+        if site_journal is None:
+            print("site_journal.py is missing: copy it next to this program")
+            sys.exit(1)
+        sys.exit(site_journal.main(sys.argv[2:], DATA_DIR, PROGRAM_VERSION))
     print("Urbex Wrist Computer {} starting...".format(PROGRAM_VERSION))
     init_logger()
     init_alert_outputs()
@@ -7091,6 +7203,9 @@ if __name__ == "__main__":
         mandown.arm(time.time())
     if CAT_ENABLED:
         cat = CatCompanion()
+    if envmotion is not None:
+        extras = envmotion.Extras(globals())
+    init_site_journal()
     overlay_prev = False
 
     try:
@@ -7104,8 +7219,10 @@ if __name__ == "__main__":
                 process_module_events()
                 voice.update(time.time())
                 update_cat()                    # v10.6: after the safety updates, so it sees this pass's alerts
+                update_nav()                    # after the safety updates; errors are logged, never raised
+                update_extras()                 # mould / auto-rotate / gestures: after the safety updates too
 
-                for event in sense.stick.get_events():
+                for event in remap_stick(sense.stick.get_events()):
                     last_interaction_time = time.time()
 
                     # v10.4: a man-down or check-in alert takes the first press (any direction):
@@ -7387,6 +7504,13 @@ if __name__ == "__main__":
                         elif in_sensor_view and active_mode == "Z":
                             cat_view_press(event.direction)
 
+                        elif in_sensor_view and active_mode == "B":
+                            nav.press(event.direction)
+
+
+                        elif in_sensor_view and active_mode == "J":
+                            journal_view_press(event.direction)
+
                         elif in_sensor_view and active_mode == "C" and event.direction == "up":
                             calibrate_magnetometer()
 
@@ -7424,7 +7548,9 @@ if __name__ == "__main__":
                 is_flashlight = ((in_sensor_view and menu_items[current_index][0] in ("L", "Q")) or overlay_now
                                  or voice.busy()    # v10.5: stay awake while a note records or saves
                                  or (CAT_VIEW_KEEPS_SCREEN_ON and in_sensor_view and active_game is None
-                                     and menu_items[current_index][0] == "Z"))   # v10.6: the cat view stays lit
+                                     and menu_items[current_index][0] == "Z")    # v10.6: the cat view stays lit
+                                 or (in_sensor_view and active_game is None
+                                     and menu_items[current_index][0] == "B" and nav.keeps_screen_on()))
                 if (not is_flashlight and not screen_asleep
                         and (time.time() - last_interaction_time) > AUTO_SLEEP_SECONDS):
                     screen_asleep = True
