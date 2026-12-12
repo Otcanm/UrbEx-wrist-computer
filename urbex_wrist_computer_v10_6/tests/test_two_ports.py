@@ -1,4 +1,4 @@
-# Two module ports at once: port 2 pins, the TCA9548A mux for the two 0x50 ID EEPROMs, alerts from
+# Two module ports at once: port 2 pins, the two ID EEPROMs (0x50 / 0x51), alerts from
 # either port, the split S view, hot-swap view switching and the Port column in modules.csv.
 # Run: python3 tests/test_two_ports.py urbex_wrist_computer_v10_6.py
 import sys, os, importlib.util, tempfile, time, queue, csv, io, contextlib
@@ -17,9 +17,6 @@ def drain(mp):
     while True:
         try: out.append(mp.events.get_nowait()[:2])
         except queue.Empty: return out
-def reset_mux(present):
-    smbus2.MUX=present; smbus2.MUX_STATE['mask']=0; del smbus2.MUX_WRITES[:]
-    w._module_mux=None; w._module_mux_checked=False
 def new_port(n):
     mp=w.ModulePort(n); mp.start(); mp.running=False; mp.thread.join()
     mp._last_eeprom=0.0; mp.eeprom_name=None; drain(mp)
@@ -35,9 +32,9 @@ def eeprom_with(name):
 
 # 1 pins and settings
 p2=w.module_port_pins(2)
-check(p2["do"]==10 and p2["ids"]==(9,11,8) and p2["power"]==7 and p2["ao"]==1 and p2["mux"]==1,"port 2 pins %r"%p2)
+check(p2["do"]==10 and p2["ids"]==(9,11,8) and p2["power"]==7 and p2["ao"]==1 and p2["eeprom"]==0x51,"port 2 pins %r"%p2)
 p1=w.module_port_pins(1)
-check(p1["do"]==17 and p1["ids"]==(27,22,4) and p1["power"]==26 and p1["ao"]==0,"port 1 pins unchanged")
+check(p1["do"]==17 and p1["ids"]==(27,22,4) and p1["power"]==26 and p1["ao"]==0 and p1["eeprom"]==0x50,"port 1 pins unchanged")
 check(p1["settings"]!=p2["settings"],"separate settings files")
 port1_gpio={2,3,4,17,22,26,27}; port2_gpio={10,9,11,8,7}
 others={18,19,20,21,23,24,5,6,13,12,16}          # DAC (+20 kept free), Sense HAT, ISD1820, motor, buzzer
@@ -45,13 +42,12 @@ check(not (port2_gpio & (port1_gpio|others)),"port 2 GPIOs clash with nothing el
 check("2" in [m[0] for m in w.menu_items],"menu has the 2 view")
 check([m[0] for m in w.menu_items].index("2")==[m[0] for m in w.menu_items].index("S")+1,"2 sits right after S")
 
-# 2 no mux: both ports detect by ID pins, port 2 reads ADS1115 A1, port 2 has no EEPROM path
-P.clear(); reset_mux(False); smbus2.EEPROM=None
+# 2 ID pins: both ports detect by ID pins, port 2 reads ADS1115 A1
+P.clear(); smbus2.EEPROM=None; smbus2.EEPROM2=None
 a=new_port(1); b=new_port(2)
 check(b.do_dev is not None and b.do_dev.pin==10 and [d.pin for d in b.id_devs]==[9,11,8],"port 2 GPIO opened")
 check(b.power_dev.pin==7 and P[7]==1,"port 2 switch starts off (GPIO7 high)")
-check(a.eeprom is not None and a.eeprom.mux is None,"no mux: port 1 reads its EEPROM directly")
-check(b.eeprom is None,"no mux: port 2 has no EEPROM path")
+check(a.eeprom.address==0x50 and b.eeprom.address==0x51,"port 1 looks for its EEPROM at 0x50, port 2 at 0x51")
 w.module_port=a; w.module_port2=b
 t=1000.0
 plug1(1); plug2(2); P[17]=1; P[10]=1
@@ -142,32 +138,30 @@ w.MODULE_SWAP_OPENS_VIEW=False; w.current_index=0
 plug2(0); settle(b,t+31); w.process_module_events()
 check(w.current_index==0,"hot-swap view switching can be turned off"); w.MODULE_SWAP_OPENS_VIEW=True
 
-# 7 mux: each port reads its own 0x50 EEPROM
-P.clear(); reset_mux(True)
-smbus2.MUX_EEPROMS={0:eeprom_with("gas"),1:eeprom_with("sound")}
+# 7 two EEPROM adapters at once: 0x50 in port 1, 0x51 in port 2 (A0 strapped by port pin 4)
+P.clear(); smbus2.EEPROM=eeprom_with("gas"); smbus2.EEPROM2=eeprom_with("sound")
 a=new_port(1); b=new_port(2)
-check(a.eeprom.mux is not None and a.eeprom.channel==0 and b.eeprom.channel==1,"mux found, channels 0 and 1")
 t=time.time(); settle(a,t+40); settle(b,t+40)
-check(a.module=="gas" and b.module=="sound","two EEPROM adapters at 0x50 at once via the mux")
-check(1 in smbus2.MUX_WRITES and 2 in smbus2.MUX_WRITES,"mux channel bits written")
-smbus2.MUX_EEPROMS[1]=None; b.poll(t+41); b.poll(t+41.6); b.poll(t+42.2); b.poll(t+42.8); b.poll(t+43.4)
+check(a.module=="gas" and b.module=="sound","two EEPROM adapters at once")
+smbus2.EEPROM2=None; b.poll(t+41); b.poll(t+41.6); b.poll(t+42.2); b.poll(t+42.8); b.poll(t+43.4)
 check(b.module is None and a.module=="gas","pull port 2's EEPROM adapter: port 2 empties, port 1 stays")
-smbus2.MUX_EEPROMS[1]=eeprom_with("knock"); settle(b,t+44); b.poll(t+44.6)
+smbus2.EEPROM2=eeprom_with("knock"); settle(b,t+44); b.poll(t+44.6)
 check(b.module=="knock","hot-swap a new EEPROM adapter into port 2")
-b.eeprom.write_name("tilt"); check(smbus2.MUX_EEPROMS[1][4:8]==list(b"tilt") and a.eeprom.read_name()=="gas","write goes to port 2's chip only")
+b.eeprom.write_name("tilt"); check(smbus2.EEPROM2[4:8]==list(b"tilt") and a.eeprom.read_name()=="gas","write goes to port 2's chip only")
 # CLI
-smbus2.MUX_EEPROMS={0:eeprom_with("gas"),1:eeprom_with("rain")}
+smbus2.EEPROM=eeprom_with("gas"); smbus2.EEPROM2=eeprom_with("rain")
 out=io.StringIO()
 with contextlib.redirect_stdout(out): rc=w.module_id_tool(["prog","--read-id","--port","2"])
-check(rc==0 and out.getvalue().strip()=="rain","--read-id --port 2 via the mux")
+check(rc==0 and out.getvalue().strip()=="rain","--read-id --port 2 reads 0x51")
 with contextlib.redirect_stdout(io.StringIO()): rc=w.module_id_tool(["prog","--write-id","hall","--port","2"])
 check(rc==0 and w.module_port_eeprom(2).read_name()=="hall" and w.module_port_eeprom(1).read_name()=="gas","--write-id --port 2")
 with contextlib.redirect_stdout(io.StringIO()): rc=w.module_id_tool(["prog","--read-id","--port","3"])
 check(rc==2,"--port 3 refused")
-reset_mux(False)
+smbus2.EEPROM2=None
 out=io.StringIO()
-with contextlib.redirect_stdout(out): rc=w.module_id_tool(["prog","--read-id","--port","2"])
-check(rc==1 and "no I2C path" in out.getvalue(),"--port 2 without a mux explains")
+with contextlib.redirect_stdout(out): rc=w.module_id_tool(["prog","--write-id","gas","--port","2"])
+check(rc==1 and "0x51" in out.getvalue() and "pin 4" in out.getvalue(),"--write-id --port 2 with nothing at 0x51 explains")
+smbus2.EEPROM=None
 
 # 8 nRF24 transport: port 2 stays off
 P.clear(); w.TRIPWIRE_TRANSPORT="nrf24"

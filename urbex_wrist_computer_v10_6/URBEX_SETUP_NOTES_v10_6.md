@@ -10,16 +10,20 @@ These notes describe the v10.6 Python program and the ESP32 sketches that go wit
 
 **A second module port.** Plug two boards in at the same time (any two, including two of the same kind). Same program file and version; new menu letter **`2`** right after `S`.
 
-1. **Port 2** is a second 2x6 box header with exactly the same pin order as port 1, so every adapter fits either port. It has its own DO, three ID pins and switched 3.3 V on GPIO10, 9, 11, 8 and 7 (Pi pins 19, 21, 23, 24, 26), and its AO goes to the ADS1115's A1. Power, GND and the ADS1115 are shared. Wiring in section 3a, "Port 2 and the I2C mux".
-2. **TCA9548A I2C mux for the ID chips.** Every adapter's ID EEPROM answers at 0x50, so two on one bus would clash. Each port's SDA/SCL goes through its own mux channel (port 1 = channel 0, port 2 = channel 1) and the Pi selects the channel before each read. The Sense HAT and the ADS1115 stay on the main bus, unchanged. The mux (0x70) clashes with nothing (Sense HAT 0x1C, 0x29, 0x46, 0x5C, 0x5F, 0x6A; ADS1115 0x48; PCM5122 DAC 0x4C/0x4D). **Without a mux** port 1 works exactly as before and port 2 tells boards apart by ID jumpers or the hand choice only.
+1. **Port 2** is a second 2x6 box header with exactly the same pin order as port 1, so every adapter fits either port. It has its own DO, three ID pins and switched 3.3 V on GPIO10, 9, 11, 8 and 7 (Pi pins 19, 21, 23, 24, 26), and its AO goes to the ADS1115's A1. Power, GND, SDA/SCL and the ADS1115 are shared. Wiring in section 3a, "Port 2".
+2. **Two ID chips on one bus, no extra parts.** Both ports share the I2C bus, so the two adapters' ID EEPROMs must answer at different addresses. The port sets the address: **every EEPROM adapter now wires the 24C02's A0 (chip pin 1) to port pin 4** instead of GND. Port 1's pin 4 is GND, so the chip answers at **0x50** as before. Port 2's pin 4 is pulled to 3.3 V through 1 kΩ, so the same adapter answers at **0x51**. Neither clashes with anything else on the bus (Sense HAT 0x1C, 0x29, 0x46, 0x5C, 0x5F, 0x6A; ADS1115 0x48; PCM5122 DAC 0x4C/0x4D). The ID jumpers and the hand choice work in port 2 as in port 1. Only 24C02 (or 24C01) chips work like this; bigger 24Cxx chips use A0 for memory. An older adapter with A0 still on GND answers at 0x50 in either port, so in port 2 it would look like port 1's board: move its A0 wire to pin 4.
 3. **Hot-swap.** Plug in or pull out a board mid-trip and the wrist notices within about a second (half a second of settling for ID pins, two missed EEPROM reads for a chip), buzzes once and **opens the S view by itself**, waking the screen. It leaves you alone in a game, the keyboard (`Y`), camera (`V`), voice notes (`N`), navigation (`B`) and the time tools, and it does nothing in the first 5 s after start-up. `MODULE_SWAP_OPENS_VIEW = False` turns the jump off; detection itself never needs a reboot.
 4. **Split screen.** With a board in port 2, the S view shows **port 1 in the top half and port 2 in the bottom half**, each with its own colour row and a 3-row, 8-second history (section 5b). The `2` view shows port 2 full-screen and takes its joystick controls; the S view's controls stay on port 1. `MODULE_SPLIT_SCREEN = False` keeps the S view port 1 only.
 5. **Alerts from either port** take the whole screen as before. A port 2 alert also has dark corners. One press silences both ports. Port 2 markers end in `_P2` (`MODULE_FLAME_P2`). Safety alerts, the check-in countdown and tripwire alarms still beat any module alert, and the split screen is only ever drawn inside the S view.
-6. **Logs:** `modules.csv` gains a `Port` column (1 or 2); site reports name port 2 boards as "flame (port 2)". Port 2's hand choice and settings are in `module_settings_2.json`. The ID tool takes `--port 2` (needs the mux): `python3 urbex_wrist_computer_v10_6.py --write-id gas --port 2`.
+6. **Logs:** `modules.csv` gains a `Port` column (1 or 2); site reports name port 2 boards as "flame (port 2)". Port 2's hand choice and settings are in `module_settings_2.json`. The ID tool takes `--port 2` for an adapter plugged into port 2: `python3 urbex_wrist_computer_v10_6.py --write-id gas --port 2`.
 7. **Clashes checked:** port 2's GPIOs are SPI0's pins, so **keep SPI off** (the default; nothing else here uses it). That also means port 2 stays off with `TRIPWIRE_TRANSPORT = "nrf24"` (the red X in the `2` view). The ESP-NOW gateway is unaffected. GPIO7-11 clash with nothing else: DAC 18/19/21 (20 kept free), Sense HAT 2/3/23/24, ISD1820 5/6/13, motor 12, buzzer 16, port 1 2/3/4/17/22/26/27.
 8. **Power:** two MQ heater boards at once draw about 300 mA from 5 V (about 1.5 W). Fine from the Pi's 5 V rail on a good supply, but it halves the gas-board battery time.
 
-**Tested (no hardware):** every earlier test and main-loop run still passes; the main-loop log is the same as before apart from the new `Port` column. 56 new checks in `tests/test_two_ports.py`: port 2 pins and its separate settings, two boards at once (also two of the same kind), A0 vs A1 readings, two 0x50 EEPROMs through the fake mux, pulling and swapping a port 2 EEPROM adapter, `--read-id`/`--write-id --port 2`, port 2 alerts, overlay, acknowledge, the `Port` log column, the split S view (warm-up and alert history too), hot-swap view switching and the views it never interrupts, the nRF24 lock-out and the site report label. **Not tested on hardware:** the mux itself and the second port.
+**Tested (no hardware):** every earlier test and main-loop run still passes; the main-loop log is the same as before apart from the new `Port` column. 53 new checks in `tests/test_two_ports.py`: port 2 pins and its separate settings, two boards at once (also two of the same kind), A0 vs A1 readings, two EEPROM adapters at once (0x50 and 0x51), pulling and swapping a port 2 EEPROM adapter, `--read-id`/`--write-id --port 2`, port 2 alerts, overlay, acknowledge, the `Port` log column, the split S view (warm-up and alert history too), hot-swap view switching and the views it never interrupts, the nRF24 lock-out and the site report label. **Not tested on hardware:** the second port and the 0x51 address strap.
+
+**Bracer:** the second dock, a new port-side pod for the port hub and motor/buzzer boards, and a snap-in audio lid are in `enclosure/v5/` (README "Two modules at once").
+
+**Parts:** everything for port 2 is the same kinds of parts port 1 already uses (2x6 header, 2N3906, 1 kΩ and 10 kΩ resistors, 10 µF, jumper wires); see the parts list.
 
 ### What is new in v10.6
 
@@ -220,7 +224,7 @@ Sensor-module port constants (v10):
 | `MODULE_PORT2_ENABLED` | `True` | Second module port (menu `2`). Off by itself with the nRF24 transport |
 | `MODULE2_DO_PIN`, `MODULE2_ID_PINS`, `MODULE2_POWER_PIN` | `10`, `(9, 11, 8)`, `7` | Port 2's DO, ID0-ID2 and switched-3.3 V GPIOs (Pi pins 19; 21, 23, 24; 26) |
 | `MODULE2_AO_CHANNEL` | `1` | ADS1115 input wired to port 2's pin 8 |
-| `MODULE_I2C_MUX`, `MODULE_MUX_ADDRESS`, `MODULE_MUX_CHANNELS` | `"auto"`, `0x70`, `(0, 1)` | TCA9548A for the two ID EEPROMs; `False` = none fitted |
+| `MODULE2_EEPROM_ADDRESS` | `0x51` | Port 2's adapter EEPROM (A0 pulled high by port 2's pin 4) |
 | `MODULE_SPLIT_SCREEN` | `True` | With a board in port 2 the S view shows both ports (top = 1, bottom = 2) |
 | `MODULE_SWAP_OPENS_VIEW`, `MODULE_SWAP_GRACE_SECONDS` | `True`, `5.0` | Plugging a board in or out opens the S view (not in the first 5 s after start-up) |
 | `MODULE_LOG_SECONDS` | `5.0` | Reading log interval while a board is in |
@@ -309,7 +313,7 @@ All GPIO numbers in the program are **BCM** numbers. Check the Sense HAT and Pi 
 | Active buzzer (optional) | switched supply | Configured `BUZZER_PIN` through a suitable driver if required by the buzzer current |
 | CSI camera (optional) | camera ribbon | Raspberry Pi CSI camera connector; use the correct ribbon orientation |
 | Sensor-module port (v10.1/v10.2) | 12-pin port board | Pins 17 (3V3), 4 (5V), 9 and 14 (GND), 3/5 (I2C, shared with the Sense HAT), 11 (GPIO17), 13 (GPIO27), 15 (GPIO22), 7 (GPIO4), 37 (GPIO26). See section 3a |
-| Sensor-module port 2 | same port board | Pins 19 (GPIO10, DO2), 21 (GPIO9, ID0), 23 (GPIO11, ID1), 24 (GPIO8, ID2), 26 (GPIO7, switch 2). Keep SPI off. See section 3a, "Port 2 and the I2C mux" |
+| Sensor-module port 2 | same port board | Pins 19 (GPIO10, DO2), 21 (GPIO9, ID0), 23 (GPIO11, ID1), 24 (GPIO8, ID2), 26 (GPIO7, switch 2). Keep SPI off. See section 3a, "Port 2" |
 
 **Never drive a motor or a high-current buzzer directly from a GPIO.** Use a suitable transistor/MOSFET driver and a separate supply as required. Share ground with the Pi.
 
@@ -329,7 +333,7 @@ See `module_port_wiring_v10_3.png` for the drawing. The idea: one fixed socket o
 | 1 | 3.3 V | Pi 3V3 | 17 |
 | 2 | 5 V | Pi 5V (only the gas heater uses it) | 4 (or 2) |
 | 3 | GND | Pi GND | 9 |
-| 4 | GND | Pi GND | 14 |
+| 4 | GND (also the EEPROM A0 strap: GND here = 0x50) | Pi GND | 14 |
 | 5 | SDA | I2C data, shared with the Sense HAT | 3 |
 | 6 | SCL | I2C clock, shared with the Sense HAT | 5 |
 | 7 | DO | 1 kΩ series resistor, then GPIO17 | 11 |
@@ -343,7 +347,7 @@ Pins 11, 13 and 15 sit next to each other, which keeps the jumper bundle tidy. P
 
 **Port board.** A small piece of protoboard on the wrist holds the box header, the ADS1115 breakout, a 1 kΩ resistor in the DO line, a 10 µF capacitor across 5V-GND near the header, and the switch for pin 12. **Switch for pin 12:** a 2N3906 PNP with its emitter on 3.3 V and its collector on port pin 12. Its base goes through 1 kΩ to GPIO26, and a 10 kΩ resistor from base to emitter keeps it off while the Pi boots. GPIO26 LOW = on. It can supply about 30 mA, plenty for the water board. The Pi's SDA/SCL wires come to this board, and the Sense HAT's SDA/SCL jumpers plug into two pass-through pins on it, so one Pi pin feeds both. The ADS1115 (address 0x48) does not clash with the Sense HAT's I2C chips (0x1C, 0x29, 0x46, 0x5C, 0x5F, 0x6A). ADS1115 wiring: VDD to 3.3 V (never 5 V, or its inputs could pass 5 V on), GND, SDA, SCL, ADDR to GND, A0 to port pin 8. A1-A3 stay free for later boards.
 
-**ID EEPROM (v10.3, recommended for every new adapter).** Put a 24C02 (DIP-8) on the adapter: pins 1, 2, 3 (A0-A2), 4 (GND) and 7 (WP) to port pin 3 (GND); pin 5 (SDA) to port pin 5; pin 6 (SCL) to port pin 6; pin 8 (VCC) to port pin 1 (3.3 V); a 100 nF capacitor between pins 8 and 4. No pull-up resistors are needed, because the bus already has them. Leave the ID pins open. Program it once with `--write-id <name>` (section "What was new in v10.3"). The Pi checks for it every half second, so plugging an EEPROM adapter in is noticed within about a second.
+**ID EEPROM (v10.3, recommended for every new adapter).** Put a 24C02 (DIP-8) on the adapter: pin 1 (A0) to **port pin 4** (GND in port 1, pulled high in port 2, so the chip answers at 0x50 or 0x51); pins 2, 3 (A1, A2), 4 (GND) and 7 (WP) to port pin 3 (GND); pin 5 (SDA) to port pin 5; pin 6 (SCL) to port pin 6; pin 8 (VCC) to port pin 1 (3.3 V); a 100 nF capacitor between pins 8 and 4. No pull-up resistors are needed, because the bus already has them. Leave the ID pins open. Program it once with `--write-id <name>` (section "What was new in v10.3"). The Pi checks for it every half second, so plugging an EEPROM adapter in is noticed within about a second.
 
 **Old ID pins (adapters without an EEPROM).** The Pi pulls ID0, ID1 and ID2 up internally. An adapter grounds them with wire jumpers:
 
@@ -377,15 +381,15 @@ Why the difference: most boards work from 3.3 V, so powering them from 3.3 V kee
 
 **Swapping boards.** Unplug and plug with care, or power down first. The keyed header stops a reversed plug, which would put 5 V onto a signal pin. Never wire a 5 V-powered board's DO or AO straight to the port.
 
-### Port 2 and the I2C mux (two modules at once)
+### Port 2 (two modules at once)
 
-**Port 2 pinout:** the same 2x6 box header, same key direction, same pin numbers as port 1. Pins 1-4 (3.3 V, 5 V, GND, GND) are wired in parallel with port 1.
+**Port 2 pinout:** the same 2x6 box header, same key direction, same pin numbers as port 1. Pins 1-3 (3.3 V, 5 V, GND) and 5-6 (SDA, SCL) are wired in parallel with port 1. **Pin 4 is different:** on port 2 it is the EEPROM address strap, not a second GND.
 
 | Port 2 pin | Signal | Goes to | Pi header pin |
 |---:|---|---|---:|
-| 1-4 | 3.3 V, 5 V, GND, GND | same rails as port 1 | (shared) |
-| 5 | SDA | TCA9548A SD1 | (via mux) |
-| 6 | SCL | TCA9548A SC1 | (via mux) |
+| 1-3 | 3.3 V, 5 V, GND | same rails as port 1 | (shared) |
+| 4 | ADDR | **1 kΩ to 3.3 V** (port 1's pin 4 stays on GND) | (none) |
+| 5, 6 | SDA, SCL | same bus as port 1 | 3, 5 (shared) |
 | 7 | DO | 1 kΩ series resistor, then GPIO10 | 19 |
 | 8 | AO | ADS1115 input A1 | (none, via ADC) |
 | 9 | ID0 | GPIO9 | 21 |
@@ -393,13 +397,15 @@ Why the difference: most boards work from 3.3 V, so powering them from 3.3 V kee
 | 11 | ID2 | GPIO8 | 24 |
 | 12 | switched 3.3 V | second 2N3906 collector; base via 1 kΩ to GPIO7 (10 kΩ base to emitter) | 26 |
 
-Pi pins 19, 21, 23, 24 and 26 sit together at the far end of the header from the DAC, so port 2's five jumpers are one tidy bundle. They are SPI0's pins: leave SPI turned off in `raspi-config` (the default). Nothing else in this build uses SPI unless you go back to the nRF24 radio, which then takes port 2's pins (the program switches port 2 off).
+Pi pins 19, 21, 23, 24 and 26 sit together, so port 2's five jumpers are one tidy bundle. They are SPI0's pins: leave SPI turned off in `raspi-config` (the default). Nothing else in this build uses SPI unless you go back to the nRF24 radio, which then takes port 2's pins (the program switches port 2 off).
 
-**TCA9548A mux (0x70).** VIN to 3.3 V, GND, SDA/SCL to the main bus (the same pass-through as the ADS1115), A0/A1/A2 to GND, RST to 3.3 V (most breakouts pull it up already). Port 1's pins 5/6 move from the main bus to **SD0/SC0**, port 2's pins 5/6 go to **SD1/SC1**. Add a **4.7 kΩ pull-up to 3.3 V on each of SD0, SC0, SD1 and SC1**: the bus pull-ups are on the Pi's side of the mux and do not reach the adapters (if your breakout already has pull-ups on those channels, the extra ones are harmless). Channels 2-7 stay free. A bonus: a badly seated adapter can only upset its own channel, never the Sense HAT. **No mux fitted:** wire port 1's pins 5/6 to the main bus as before and leave port 2's pins 5/6 unconnected; set `MODULE_I2C_MUX = False` or leave it on `"auto"`.
+**EEPROM adapters: one wire changes.** The 24C02's A0 (chip pin 1) goes to **port pin 4** instead of GND; A1, A2, GND and WP (chip pins 2, 3, 4, 7) stay on port pin 3. In port 1 that makes 0x50 (pin 4 is GND there), in port 2 it makes 0x51 (pin 4 is pulled high there). Nothing on an adapter is wired to pin 4 otherwise, and the 1 kΩ means a board that did ground pin 4 only draws 3.3 mA. ID-jumper adapters don't change.
 
-**Adapters do not change.** The same adapter works in either port. Two EEPROM adapters at once need the mux; two ID-jumper adapters at once don't.
+**Where the boards go (bracer v5):** each dock compartment takes a small header board (the 2x6 header, its 1 kΩ DO resistor and 10 µF). Port 1's sits in the dock on the port side, port 2's in the new dock on the audio side. The hub board (ADS1115, both 2N3906 switches, the pin 4 strap and the SDA/SCL pass-through) and the motor/buzzer board sit in the new port-side pod. Sizes are in `enclosure/v5/README_bracer_v5.md`.
 
-**Hot-swapping.** The program is built for it, but the plug is not hot-plug rated: push the adapter in straight and fully. For the 5 V MQ boards, plug in with the S view open and watch the warm-up start. Never plug a reversed adapter (the shroud's key prevents it).
+**Adapters stay interchangeable.** The same adapter works in either port. A sled goes into dock 2 the same way up as into dock 1 (board facing out), and the sled's plug pocket fixes the plug's orientation, so it can't go in reversed.
+
+**Hot-swapping.** The program is built for it, but the plug is not hot-plug rated: push the sled in straight and fully. For the 5 V MQ boards, plug in with the S view open and watch the warm-up start.
 
 **Without the ADS1115.** Leave it out and the port still works: detection, the DO alerts for thermistor and flame, the S view and the log. Gas and MQ-135 alarm on DO without it, but have no level graph. The water board (and the spare Keyes gas board) shows a yellow X in the S view, because its only output is analog. The water board is then never powered.
 

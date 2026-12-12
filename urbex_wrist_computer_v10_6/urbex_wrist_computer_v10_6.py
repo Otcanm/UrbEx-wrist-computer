@@ -213,28 +213,27 @@ MODULE_ADC_BUS = 1
 MODULE_ADC_ADDRESS = 0x48         # ADS1115 with ADDR tied to GND
 MODULE_AO_CHANNEL = 0             # ADS1115 input that the port's AO pin goes to
 MODULE_EEPROM_ENABLED = True      # v10.3: read a 24C02 ID EEPROM on the adapter (I2C, port pins 5/6)
-MODULE_EEPROM_ADDRESS = 0x50      # 24C02 with A0, A1, A2 tied to GND
+MODULE_EEPROM_ADDRESS = 0x50      # 24C02 with A0 (via port 1 pin 4), A1, A2 on GND
 MODULE_EEPROM_SECONDS = 0.5       # How often the port looks for an ID EEPROM
 MODULE_ID_SETTLE_SECONDS = 0.5    # ID pins must hold still this long before a swap is accepted
 MODULE_LOG_SECONDS = 5.0          # Reading log interval while a module is plugged in
 MODULE_ALERT_CLEAR_SECONDS = 2.0  # Condition must clear this long before the same alert can fire again
 # --- SECOND MODULE PORT (two modules at once) ---
 # Port 2 is a second, identical 2x6 header with the same pin order as port 1, so any adapter fits either.
-# Port 2 pins: 7 DO (GPIO10, Pi pin 19) | 8 AO (ADS1115 A1) | 9 ID0 (GPIO9, Pi pin 21) |
-#              10 ID1 (GPIO11, Pi pin 23) | 11 ID2 (GPIO8, Pi pin 24) | 12 SW3V3 (GPIO7, Pi pin 26).
-# Power, GND and the ADS1115 are shared. GPIO7-11 are the SPI0 pins: keep SPI turned off (the default),
-# which also means port 2 can't be used with TRIPWIRE_TRANSPORT = "nrf24" (port 2 then stays off).
-# Both adapters' ID EEPROMs sit at 0x50, so each port's SDA/SCL goes through its own channel of a
-# TCA9548A I2C mux (0x70). Without a mux, port 1 works exactly as before and port 2 uses ID pins or
-# the hand choice only (its SDA/SCL stay unconnected).
+# Port 2 pins: 4 ADDR (3.3 V through 1 kOhm, not GND) | 7 DO (GPIO10, Pi pin 19) | 8 AO (ADS1115 A1) |
+#              9 ID0 (GPIO9, Pi pin 21) | 10 ID1 (GPIO11, Pi pin 23) | 11 ID2 (GPIO8, Pi pin 24) |
+#              12 SW3V3 (GPIO7, Pi pin 26). SDA/SCL, 3V3, 5V, GND (pin 3) and the ADS1115 are shared.
+# GPIO7-11 are the SPI0 pins: keep SPI turned off (the default), which also means port 2 can't be used
+# with TRIPWIRE_TRANSPORT = "nrf24" (port 2 then stays off).
+# Both ports share one I2C bus, so the two adapters' ID EEPROMs must answer at different addresses. Each
+# EEPROM adapter wires its 24C02's A0 (chip pin 1) to port pin 4: port 1's pin 4 is GND (0x50), port 2's
+# pin 4 is pulled to 3.3 V (0x51). An older adapter with A0 on GND answers at 0x50 in either port.
 MODULE_PORT2_ENABLED = True
 MODULE2_DO_PIN = 10
 MODULE2_ID_PINS = (9, 11, 8)      # (ID0, ID1, ID2), same codes as port 1
 MODULE2_POWER_PIN = 7             # Second 2N3906 switch for port 2's pin 12 (LOW = on)
 MODULE2_AO_CHANNEL = 1            # ADS1115 A1
-MODULE_I2C_MUX = "auto"           # "auto" = use a TCA9548A if one answers, False = no mux fitted
-MODULE_MUX_ADDRESS = 0x70         # TCA9548A with A0, A1, A2 tied to GND
-MODULE_MUX_CHANNELS = (0, 1)      # mux channel (SD0/SC0, SD1/SC1) for port 1, port 2
+MODULE2_EEPROM_ADDRESS = 0x51     # 24C02 with A0 high (port 2's pin 4), A1, A2 low
 MODULE_SPLIT_SCREEN = True        # With a board in port 2, the S view shows port 1 on top and port 2 below
 MODULE_SWAP_OPENS_VIEW = True     # Plugging in / pulling out a board mid-trip opens the S view (hot-swap)
 MODULE_SWAP_GRACE_SECONDS = 5.0   # No view switching for boards found while the program starts
@@ -3895,51 +3894,9 @@ MODULE_EEPROM_NAME_BYTES = 16     # layout: magic(4) | name (ASCII, zero padded,
 MODULE_HISTORY_LENGTH = 8         # one matrix column per second
 
 
-# Both module ports read the shared ADS1115 and the ID EEPROMs from their own threads: one lock keeps a
-# mux channel choice and the read that follows it together, and one ADS1115 conversion from another.
+# Both module ports read the shared ADS1115 and the I2C bus from their own threads: one lock keeps one
+# ADS1115 conversion (config write, wait, read) from being interleaved with another.
 MODULE_I2C_LOCK = threading.RLock()
-
-
-class I2CMux:
-    """TCA9548A: one control byte selects which downstream channel (port) the Pi talks to."""
-
-    def __init__(self, bus_number, address):
-        try:
-            from smbus2 import SMBus
-        except ImportError:
-            from smbus import SMBus
-        self.bus = SMBus(bus_number)
-        self.address = address
-        self.select(MODULE_MUX_CHANNELS[0])   # raises if nothing answers at this address
-
-    def select(self, channel):
-        self.bus.write_byte(self.address, 1 << channel)
-
-    def close(self):
-        try:
-            self.bus.close()
-        except Exception:
-            pass
-
-
-_module_mux = None
-_module_mux_checked = False
-
-
-def module_mux():
-    """The shared TCA9548A, or None when MODULE_I2C_MUX is off or none answers. Looked for once."""
-    global _module_mux, _module_mux_checked
-    with MODULE_I2C_LOCK:
-        if not _module_mux_checked:
-            _module_mux_checked = True
-            if MODULE_I2C_MUX:
-                try:
-                    _module_mux = I2CMux(MODULE_ADC_BUS, MODULE_MUX_ADDRESS)
-                except Exception as exc:
-                    _module_mux = None
-                    log_error("no I2C mux at 0x{:02X}: port 1 reads its EEPROM directly, port 2 uses ID pins ({})"
-                              .format(MODULE_MUX_ADDRESS, exc))
-        return _module_mux
 
 
 class ADS1115:
@@ -4003,28 +3960,21 @@ def thermistor_celsius(volts, offset=0.0):
 
 
 class ModuleIdEeprom:
-    """24C02 (or any 24Cxx) on the adapter: holds the module name. Shares the Sense HAT's I2C bus,
-    directly (one port, no mux) or through its port's TCA9548A channel (mux, channel given)."""
+    """24C02 on the adapter: holds the module name. Shares the Sense HAT's I2C bus. Must be a 24C02
+    (or 24C01): bigger 24Cxx chips use A0 as a memory-block bit, so port 2's 0x51 would not work."""
 
-    def __init__(self, bus_number, address, mux=None, channel=None):
+    def __init__(self, bus_number, address):
         try:
             from smbus2 import SMBus
         except ImportError:
             from smbus import SMBus
         self.bus = SMBus(bus_number)
         self.address = address
-        self.mux = mux
-        self.channel = channel
-
-    def _select(self):
-        if self.mux is not None and self.channel is not None:
-            self.mux.select(self.channel)
 
     def read_name(self):
         """None = no EEPROM answered; "" = EEPROM present but blank/garbled; else the stored name."""
         try:
             with MODULE_I2C_LOCK:
-                self._select()
                 data = bytes(self.bus.read_i2c_block_data(self.address, 0, 4 + MODULE_EEPROM_NAME_BYTES + 1))
         except OSError:
             return None
@@ -4038,7 +3988,6 @@ class ModuleIdEeprom:
         body = MODULE_EEPROM_MAGIC + raw + bytes(MODULE_EEPROM_NAME_BYTES - len(raw))
         with MODULE_I2C_LOCK:
             for offset, value in enumerate(body + bytes([crc8(body)])):
-                self._select()
                 self.bus.write_byte_data(self.address, offset, value)
                 time.sleep(0.006)                   # 24C02 write cycle is up to 5 ms per byte
 
@@ -4053,19 +4002,15 @@ def module_port_pins(number):
     """Pins and channels of module port 1 or 2 (read at call time, so the settings above can be changed)."""
     if number == 2:
         return {"do": MODULE2_DO_PIN, "ids": MODULE2_ID_PINS, "power": MODULE2_POWER_PIN,
-                "ao": MODULE2_AO_CHANNEL, "mux": MODULE_MUX_CHANNELS[1],
+                "ao": MODULE2_AO_CHANNEL, "eeprom": MODULE2_EEPROM_ADDRESS,
                 "settings": os.path.join(DATA_DIR, "module_settings_2.json")}
     return {"do": MODULE_DO_PIN, "ids": MODULE_ID_PINS, "power": MODULE_POWER_PIN,
-            "ao": MODULE_AO_CHANNEL, "mux": MODULE_MUX_CHANNELS[0], "settings": MODULE_SETTINGS_FILE}
+            "ao": MODULE_AO_CHANNEL, "eeprom": MODULE_EEPROM_ADDRESS, "settings": MODULE_SETTINGS_FILE}
 
 
 def module_port_eeprom(number):
-    """The ID EEPROM reader for a port, or None when that port has no I2C path (port 2 without a mux)."""
-    mux = module_mux()
-    if mux is None and number != 1:
-        return None
-    return ModuleIdEeprom(MODULE_ADC_BUS, MODULE_EEPROM_ADDRESS, mux,
-                          module_port_pins(number)["mux"] if mux is not None else None)
+    """The ID EEPROM reader for port 1 (0x50) or port 2 (0x51)."""
+    return ModuleIdEeprom(MODULE_ADC_BUS, module_port_pins(number)["eeprom"])
 
 
 class ModulePort:
@@ -7380,7 +7325,7 @@ def update_menu_letter():
 
 def module_id_tool(argv):
     """--write-id <name> / --read-id [--port 2]: program or check an adapter's ID EEPROM, then exit.
-    With a mux fitted, --port picks which port's adapter (default 1)."""
+    --port picks which port the adapter is plugged into (default 1)."""
     argv = list(argv)
     number = 1
     if "--port" in argv:
@@ -7394,19 +7339,16 @@ def module_id_tool(argv):
             print("--port takes 1 or 2")
             return 2
     eeprom = module_port_eeprom(number)
-    if eeprom is None:
-        print("port {} has no I2C path: fit the TCA9548A mux, or program the adapter in port 1".format(number))
-        return 1
     if argv[1] == "--read-id":
         name = eeprom.read_name()
-        print("no EEPROM at 0x{:02X}".format(MODULE_EEPROM_ADDRESS) if name is None
+        print("no EEPROM at 0x{:02X}".format(eeprom.address) if name is None
               else "blank or unreadable" if name == "" else name)
         return 0
     if len(argv) < 3 or argv[2] not in MODULE_TYPES:
         print("usage: --write-id <name>, where name is one of: " + ", ".join(MODULE_TYPES))
         return 2
     if eeprom.read_name() is None:
-        print("no EEPROM answered at 0x{:02X}: check the adapter is plugged in".format(MODULE_EEPROM_ADDRESS))
+        print("no EEPROM answered at 0x{:02X}: check the adapter is plugged in (and its A0 goes to port pin 4)".format(eeprom.address))
         return 1
     eeprom.write_name(argv[2])
     ok = eeprom.read_name() == argv[2]
