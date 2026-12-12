@@ -258,6 +258,18 @@ Game tuning constants (in the `v8 GAMES` block of the program, just above `draw_
 | `CAT_VIEW_KEEPS_SCREEN_ON` | `True` | Z view stays lit (low light) instead of blanking after 30 s |
 | `BOOT_ANIMATION` | `True` | Cat logo at start-up (about 3 s); skipped if a saved check-in is due or within 10 min |
 | `BOOT_ANIMATION_SPEED` | `1.0` | Logo speed; `2.0` = twice as fast |
+| `CAT_SENSE_SECONDS` | `5.0` | How often the cat reads temperature, pressure and light |
+| `CAT_COLD_C` | `8.0` | Below this the cat curls up (uncurls 1.5 °C above) |
+| `CAT_DARK_LEVEL` | `6` | Sense HAT v2 light level (0-255) below which it is "dark" |
+| `CAT_DUSTY_RATIO` | `1.06` | Gas/air ratio from which the cat sneezes (up to `CAT_WARY_RATIO`) |
+| `CAT_SOUNDS` | `True` | Cat sounds through the DAC speaker (mute on the speaker page) |
+| `CAT_SOUND_VOLUME` | `0.25` | Cat sound volume, 0..1 (the alarm beep is `AUDIO_TONE_VOLUME`) |
+| `CAT_SOUND_GAP_SECONDS` | `20.0` | Least time between cat sounds (petting excepted) |
+| `CAT_PURR_HAPTIC` | `True` | Soft all-OK purr on the vibration motor |
+| `CAT_PURR_OK_MINUTES` | `15` | All-OK purr this often during a check-in run (0 = off) |
+| `CAT_FLOOR_METERS` | `3.0` | Height of one floor for the floors badge |
+| `CAT_PERSONALITY` | `"curious"` | Starting personality: lazy, curious or brave |
+| `CAT_NAME` | `"PIXEL"` | Starting name (`--cat-name NAME` sets your own) |
 
 **Important:** v9 does **not** contain rotary-encoder support. It uses the Sense HAT joystick for navigation. The optional `BUZZER_PIN` drives an on/off active buzzer through GPIO Zero; it is not a general-purpose audio speaker/music system. Both `HAPTIC_PIN` and `BUZZER_PIN` default to disabled (`None`).
 
@@ -626,7 +638,7 @@ Recording is refused (short red flash) while a note is still saving. Starting a 
 |---|---|
 | UP | Pet the cat: two pink hearts for 2 s, and it wakes up |
 | LEFT / RIGHT | Change coat: ginger, grey, white, black (saved in `cat.json`; the boot logo uses it too) |
-| DOWN | Wakes it, nothing else |
+| DOWN | Next page: cat, badges, speaker, personality, name (see 5f) |
 | Centre | Back to the menu, as everywhere |
 
 **Moods, strongest first:**
@@ -640,6 +652,42 @@ Recording is refused (short red flash) while a note is still saving. Starting a 
 | Asleep | Head down, eyes shut, dim and breathing, a blue z drifts along the top row | No wrist movement for 20 s |
 
 The cat keeps track of its mood in every menu, so it can already be awake (or hissing) when you open Z. It only draws in the Z view: alarms and alerts always take the whole screen and the first press, exactly as in v10.5. The cat is not a gas detector: it only repeats what the MQ board says, and it says nothing while the heater warms up. Picture: `cat_moods_v10_6.png`.
+
+## 5f. More cat: site moods, tricks, sounds, purr, name, badges and the tail timer
+
+**No new parts.** Sounds use the DAC speaker from v10.5, the purr uses the vibration motor (`HAPTIC_PIN`) if you fitted one, and "dark" uses the light sensor on a Sense HAT **v2** (on a v1 board, the torch being on counts as dark).
+
+**Moods from the site** (they sit under the gas and alert moods, which still win):
+
+| Mood | Looks like | When |
+|---|---|---|
+| Nervous | Ears back, wide blue eyes, trembles every few seconds; too jumpy to fall asleep | Dark: light sensor "clear" below `CAT_DARK_LEVEL` (6), or the torch is on. Brave cats don't get nervous |
+| Cold | Curled up low with the tail wrapped round, eyes shut, bluish coat, shivers now and then | Below `CAT_COLD_C` (8 °C, calibrated); uncurls at 9.5 °C |
+| Sneezing | Head tips up "ah... ah...", then a shaking "achoo" with mouth open | Dusty air: gas or air board between 1.06 × and 1.15 × clean air. There is no dust sensor, so this is the MQ board picking up a little more than clean air |
+
+**Idle tricks** (only when awake and nothing else is going on): chasing a grey pixel mouse along the bottom row (its eyes follow it, then it pounces), licking a paw, and looking left and right. No mouse while the tail timer is showing, since they share the bottom row.
+
+**Personality** (personality page, LEFT/RIGHT): **lazy** naps after 10 s instead of 20 s and mostly grooms; **curious** does tricks most often; **brave** isn't nervous in the dark. The gas warnings are the same for every personality.
+
+**Name** (name page, LEFT/RIGHT): PIXEL, MOCHI, SOOT, NOVA, RUST, ECHO, GHOST or BISCUIT. For your own name run `python3 urbex_wrist_computer_v10_6.py --cat-name Shadow` once (letters, digits and spaces, up to 10). `--cat-personality brave` sets the personality the same way. UP on either page scrolls the word across the screen.
+
+**Sounds** through the DAC speaker, at `CAT_SOUND_VOLUME` (0.25, half the alarm beep): a meow for small events (tripwire armed, module plugged in), a soft "mrrp" once an alarm or alert has been silenced, a purr when you pet it, a chirp for a new badge, and a sneeze. At most one every 20 s, petting excepted. **Mute** on the speaker page (UP, LEFT or RIGHT toggles it; green waves = on, red cross = muted; saved). Cat sounds **never** play while any alarm, alert, check-in heads-up, countdown, man-down warning or SOS is on, or while another sound or a voice note is playing or recording. An alarm beep stops a cat sound at once.
+
+**Purr on the wrist** (vibration motor only, never the buzzer): ten very short pulses in one second, nothing like an alarm buzz. It means **all OK**: when you pet the cat, and every 15 minutes during a check-in run while nothing is wrong (`CAT_PURR_OK_MINUTES`, 0 = off). It still purrs when muted. If an alarm wants the motor during a purr, the purr stops within about 50 ms and the alarm buzzes.
+
+**Tail timer:** while a check-in run is on (menu I), the bottom row is the cat's tail. It starts full and gets shorter as the deadline comes closer, one pixel left near the end; the dark tip flicks in the last quarter. The check-in heads-up, countdown and OVERDUE alarm are unchanged and still take the whole screen.
+
+**Badges** (badges page): three rows, each with four tiers that turn gold.
+
+| Row | Counts | Tiers |
+|---|---|---|
+| Blue: floors | Climbs of 3 m (`CAT_FLOOR_METERS`) within 5 minutes, from the pressure sensor | 10, 50, 100, 500 |
+| Green: sites | Each check-in run you start | 1, 5, 10, 25 |
+| Purple: notes | Voice notes plus typed notes (Y view) | 1, 10, 25, 50 |
+
+UP on the badges page scrolls the counts ("FLOORS 12 SITES 3 NOTES 7"). On the first start, notes you already have count. Slow weather changes and pressure noise don't add floors. A new tier makes gold sparkles in the corners and a chirp. Counts are saved in `cat.json`.
+
+Info pages go back to the cat after 20 s without a press. Text scrolls without blocking the main loop, so alarms work as usual while it scrolls.
 
 ## 6. Joystick navigation and global controls
 
@@ -700,7 +748,7 @@ The program creates `~/urbex_data` and stores its data there:
 | `~/urbex_data/tetris_high_score.txt`, `breakout_high_score.txt`, `simon_high_score.txt`, `flappy_high_score.txt`, `game2048_high_score.txt` | Best score for each of those games (plain-text integer; delete a file to reset it) |
 | `~/urbex_data/voice_notes/note_<date>_<time>.wav` | Voice notes (v10.5): 16-bit mono WAV, 6400 samples/s |
 | `~/urbex_data/voice_notes.csv` | One row per note: time, file, seconds, marker time, marker, status (`saved` or `recorder only (reason)`) |
-| `~/urbex_data/cat.json` | Pixel cat coat choice (v10.6) |
+| `~/urbex_data/cat.json` | Pixel cat: coat, personality, name, mute, badge counts |
 | `~/urbex_data/photos/` | Captured JPEG photographs |
 | `~/urbex_data/videos/` | MP4 or H.264 recordings |
 
@@ -729,5 +777,5 @@ The program creates `~/urbex_data` and stores its data there:
 - Per-node commands: arm, disarm and acknowledge always go to both tripwire boards; you cannot arm just one from the wrist.
 - Keyboard mode types only into the Pi itself (no Bluetooth/USB output to other devices), shows typed text as colour dots rather than letters, and has no cursor movement inside the typed text, only Backspace.
 - Game limitations: all games run on the 8×8 LED matrix, so Tetris has an 8-column well and no next-piece preview, there is no hard drop, and Minesweeper/2048 have no move counter. Minesweeper has no timer or high score. Pong/Breakout paddles are 3 pixels wide. Game-over and level messages scroll with `show_message()`, which briefly blocks the display; joystick presses made during that scroll are discarded.
-- Pixel cat: one cat, Z view only (no corner icon in other views), no sounds (it hisses silently), and its gas moods only work with the MQ gas or air board through the ADS1115. It cannot be named or fed.
+- Pixel cat: one cat, Z view only (no corner icon in other views). Its gas and dust moods only work with the MQ gas or air board through the ADS1115 (there is no real dust sensor). Dark needs a Sense HAT v2 or the torch. Floors come from pressure, so a lift counts as climbing. Sites = check-in runs started. It cannot be fed.
 - Chess is a simple local opponent, not a full-strength engine; pawn promotion is automatically to a queen, and there is no move-history/undo screen.

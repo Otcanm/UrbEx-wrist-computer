@@ -94,7 +94,7 @@ check(high[1] < low[1], "redder as the ratio climbs")
 # ---------------- coat & pet ----------------
 path = os.path.join(HOME, "cat_g.json")
 c = C(path)
-check(c.cycle_coat(1) == "grey" and json.load(open(path)) == {"coat": 1}, "RIGHT: next coat, saved")
+check(c.cycle_coat(1) == "grey" and json.load(open(path))["coat"] == 1, "RIGHT: next coat, saved")
 check(C(path).coat_index == 1, "coat survives a restart")
 check(c.cycle_coat(-1) == "ginger" and c.cycle_coat(-1) == "black", "LEFT wraps round")
 json.dump({"coat": "x"}, open(path, "w")); check(C(path).coat_index == 0, "bad cat.json ignored")
