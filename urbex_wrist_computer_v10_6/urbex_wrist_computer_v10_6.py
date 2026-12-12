@@ -1072,6 +1072,8 @@ def draw_humidity():
     humidity = sense.get_humidity()
     humidity_leds = max(0, min(64, int(64 * humidity / 100)))
     pixels = [green if i < humidity_leds else white for i in range(64)]
+    if extras is not None:
+        extras.decorate_humidity(pixels)      # mould warning block, top right (urbex_env_motion.py)
     sense.set_pixels(pixels)
 
 
@@ -6204,6 +6206,30 @@ def cat_view_press(direction, now=None):
         cat.poke(now)
 
 
+# =============================================================================
+# MOULD WARNING, AUTO-ROTATE, WRIST GESTURES (logic in urbex_env_motion.py, next to this file)
+# Missing file = these features are off and everything else runs as before.
+# =============================================================================
+try:
+    import sys as _sys
+    _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import urbex_env_motion as envmotion
+except Exception as _exc:
+    envmotion = None
+    log_error("urbex_env_motion.py not loaded: {}".format(_exc))
+extras = None                     # envmotion.Extras, created at startup
+
+
+def update_extras(now=None):
+    if extras is not None:
+        extras.update(now)            # catches its own errors
+
+
+def remap_stick(events):
+    """Joystick directions follow the auto-rotated picture."""
+    return extras.remap(events) if extras is not None else events
+
+
 BOOT_FRAMES = [                   # (sprite or None for dark, seconds, brightness)
     (None, 0.15, 1.0),
     ("blink", 0.12, 0.3), ("blink", 0.12, 0.6), ("blink", 0.30, 1.0),
@@ -6438,6 +6464,8 @@ if __name__ == "__main__":
         mandown.arm(time.time())
     if CAT_ENABLED:
         cat = CatCompanion()
+    if envmotion is not None:
+        extras = envmotion.Extras(globals())
     init_site_journal()
     overlay_prev = False
 
@@ -6453,8 +6481,9 @@ if __name__ == "__main__":
                 voice.update(time.time())
                 update_cat()                    # v10.6: after the safety updates, so it sees this pass's alerts
                 update_nav()                    # after the safety updates; errors are logged, never raised
+                update_extras()                 # mould / auto-rotate / gestures: after the safety updates too
 
-                for event in sense.stick.get_events():
+                for event in remap_stick(sense.stick.get_events()):
                     last_interaction_time = time.time()
 
                     # v10.4: a man-down or check-in alert takes the first press (any direction):
