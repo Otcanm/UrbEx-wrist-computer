@@ -36,7 +36,7 @@ AUTO_ROTATE_ANGLES = (0, 180)      # Turns allowed on top of DISPLAY_ROTATION. A
 AUTO_ROTATE_MIN_TILT_G = 0.45      # The screen must lean at least this much (about 27 deg) to decide
 AUTO_ROTATE_HOLD_SECONDS = 1.0     # ... and hold that lean this long before the screen turns
 AUTO_ROTATE_FLIP_SENSE = False     # Set True if the screen turns upside down instead of upright
-AUTO_ROTATE_LOCK_VIEWS = "CDPGV"   # Views that read tilt or heading stay at DISPLAY_ROTATION
+AUTO_ROTATE_LOCK_VIEWS = "BCDPGV"  # Views that read tilt or heading stay at DISPLAY_ROTATION
 
 GESTURES_ENABLED = True
 GESTURE_OFF_VIEWS = "DG"           # No gestures in the level view or while a game is open

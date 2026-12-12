@@ -55,7 +55,7 @@ Add 90 and 270 to the tuple to allow sideways turns too.
 - Laid flat, it keeps whatever it last chose.
 - The joystick turns with the picture: on a flipped screen, pushing towards the top of the
   letter still means UP.
-- The compass (C), level (D), waypoint (P), camera (V) and games (G) always use your mounted
+- The navigation view (B), compass (C), level (D), waypoint (P), camera (V) and games (G) always use your mounted
   `DISPLAY_ROTATION`, because they read tilt or heading against the board.
 
 **Check on the real wrist once:** open the H view and tip the screen so you read it from the
