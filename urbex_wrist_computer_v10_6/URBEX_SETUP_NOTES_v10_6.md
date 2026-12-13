@@ -6,6 +6,26 @@
 
 These notes describe the v10.6 Python program and the ESP32 sketches that go with it: `urbex_tripwire_node_espnow.ino` (flashed on each of two tripwire boards, with a laser, a **BPW77NA phototransistor** beam receiver and an RC522 RFID reader) and `urbex_gateway_espnow.ino` (a third ESP32 plugged into the Pi). The Raspberry Pi cannot speak ESP-NOW itself, so the gateway relays between the nodes (ESP-NOW) and the Pi (USB serial).
 
+### Added on top of v10.6: second screen, a 16x2 LCD (2026-12-13)
+
+Your **1602 character LCD with the I2C backpack** (the 4 pins sticking out of its end: GND, VCC, SDA, SCL) now works as a text screen next to the 8x8 matrix. It lives in its own file, `urbex_lcd.py`, next to the program. If the file is missing or no LCD answers, everything runs as before. It uses **no GPIO pins**: it shares the I2C bus with the Sense HAT, the ADS7830 and the DAC. Wiring and set-up are in section 3c.
+
+What it shows:
+
+1. **At the menus**, the top line says which menu and letter (`Menu > T`) and the bottom line says what it is (`Temperature`). The time-tools and games menus work the same way.
+2. **In a view**, its readings in words. Examples: temperature `22.4°C`, humidity with a mould note, elevation in metres and hPa, compass `273° W`, waypoint `turn +35°`, steps, tripwire nodes and battery, module readings (`P1 Gas` / `1.23x clean air`; with two boards, both). It also shows the check-in time left, how long man-down has seen you still, the last 31 characters you typed in `Y`, and the cat's name and mood in `Z`.
+3. **Status icons** in the top-right corner, in every view: a bell when the tripwire is armed, a clock while a check-in timer runs, and a person while man-down is armed.
+4. **Alarms take over the LCD in the same order as the matrix** (man-down and check-in, then tripwire, then module alerts, then the check-in heads-up), with words such as `!! MAN DOWN !!` / `Press = I'm OK`, or `!! P1 GAS !!` with the reading. The backlight blinks. The LCD only shows text: the first press still goes to the alarm exactly as before, and nothing in `urbex_lcd.py` can press, silence or acknowledge anything.
+5. **The backlight follows the matrix:** it goes off when the matrix sleeps after 30 s, and the text stays (readable in daylight). `LCD_BACKLIGHT_WITH_MATRIX = False` keeps it on.
+6. **It never slows the main loop.** Text is worked out twice a second and written by a background thread, which only rewrites the characters that changed. You can unplug the LCD and plug it back in while the program runs: it is found again within about 5 s and redrawn.
+7. **Safe shutdown** leaves `Shutting down` on it with the backlight off.
+
+Settings are at the top of `urbex_lcd.py` (`LCD_ENABLED`, `LCD_ADDRESS`, `LCD_REFRESH_SECONDS`, `LCD_ALARM_BLINK` and so on).
+
+**Tested (no hardware):** `tests/test_lcd.py` (131 checks) runs the driver against a fake PCF8574 + HD44780. It covers start-up, the custom icons, rewriting only changed characters, every menu name fitting on the LCD, every view's text, the split module view, the keyboard text, status icons, alarm order and blinking, backlight sleep, unplug and replug, the 0x27 and 0x3F addresses, no LCD at all, the background thread and the shutdown text. `tests/smoke_lcd.py` runs the real main loop with the fake LCD: menu names, the T view, a flame alert (the first press still only silences it), and unplug and replug. Every earlier test passes. **Not tested on hardware.**
+
+**Bracer:** a snap-on LCD hood for the Pi lid is in `enclosure/v5/` (README "Second screen").
+
 ### Built with the parts on hand: ADS7830 ADC and ID jumpers (2026-12-12)
 
 The module ports now default to the parts you have: the **Freenove ADS7830 board** as the analog converter, and **ID jumpers** (or picking the board by hand) instead of 24C02 ID chips. The ADS1115 and the ID EEPROM still work if you fit them later: set `MODULE_ADC_CHIP = "ADS1115"` or `MODULE_EEPROM_ENABLED = True`.
@@ -329,6 +349,7 @@ All GPIO numbers in the program are **BCM** numbers. Check the Sense HAT and Pi 
 | CSI camera (optional) | camera ribbon | Raspberry Pi CSI camera connector; use the correct ribbon orientation |
 | Sensor-module port (v10.1/v10.2) | 12-pin port board | Pins 17 (3V3), 4 (5V), 9 and 14 (GND), 3/5 (I2C, shared with the Sense HAT), 11 (GPIO17), 13 (GPIO27), 15 (GPIO22), 7 (GPIO4), 37 (GPIO26). See section 3a |
 | Sensor-module port 2 | same port board | Pins 19 (GPIO10, DO2), 21 (GPIO9, ID0), 23 (GPIO11, ID1), 24 (GPIO8, ID2), 26 (GPIO7, switch 2). Keep SPI off. See section 3a, "Port 2" |
+| 16x2 LCD with I2C backpack (second screen) | GND, VCC, SDA, SCL | From the hub board: GND, 5 V through a 2N3904 wired as a diode (about 4.3 V), and the shared SDA/SCL (Pi pins 3/5). No GPIO. See section 3c |
 
 **Never drive a motor or a high-current buzzer directly from a GPIO.** Use a suitable transistor/MOSFET driver and a separate supply as required. Share ground with the Pi.
 
@@ -423,6 +444,31 @@ Pi pins 19, 21, 23, 24 and 26 sit together, so port 2's five jumpers are one tid
 **Hot-swapping.** The program is built for it, but the plug is not hot-plug rated: push the sled in straight and fully. For the 5 V MQ boards, plug in with the S view open and watch the warm-up start.
 
 **Without an ADC.** Leave it out and the port still works: detection, the DO alerts for thermistor and flame, the S view and the log. Gas and MQ-135 alarm on DO without it, but have no level graph. The water board (and the spare Keyes gas board) shows a yellow X in the S view, because its only output is analog. The water board is then never powered.
+
+## 3c. Second screen: 16x2 I2C LCD
+
+The LCD is a standard 1602 (HD44780) with a PCF8574 I2C backpack soldered on the back. Its 16 pads along the top edge stay empty; only the backpack's 4 pins are used.
+
+| Backpack pin | Goes to | Why |
+|---|---|---|
+| GND | GND | |
+| VCC | **5 V through a 2N3904 wired as a diode**: base and collector joined to 5 V, emitter to VCC. That gives about 4.3 V. | See "Why 4.3 V" below |
+| SDA | the shared SDA (Pi pin 3), on the hub board's pass-through | same bus as the Sense HAT |
+| SCL | the shared SCL (Pi pin 5) | |
+
+The wires: four female-female jumper wires from the backpack's pins down through the Pi lid's LCD wire hole, across the Pi bay and out the port-side wire hole to the hub board in the port-side pod. On the hub board, a 1x4 pin header (GND, LCD VCC, SDA, SCL) takes them, with the 2N3904 beside it. Or solder the four wires straight to the board. Unplug the four wires at the backpack when you open the Pi lid.
+
+**Why 4.3 V and not 5 V.** The Pi's I2C bus runs at 3.3 V. At 5 V, the PCF8574 counts a "high" only from 3.5 V (0.7 x VCC), so the Pi's 3.3 V is slightly too low and the backpack can miss bits. At about 4.3 V its threshold drops to about 3.0 V, so 3.3 V reads cleanly. The LCD itself works at 4.3 V; just turn the contrast pot a little further. At 3.3 V most of these LCDs show nothing, so don't power it from 3.3 V. The 2N3904 is the same "spare transistor as a diode" trick the motor driver uses, and the backpack draws only about 20-30 mA, well inside its rating.
+
+**The backpack's own pull-up resistors.** Most backpacks have two pull-ups from SDA and SCL to their VCC. With VCC at about 4.3 V, they would lift the whole bus (and the Sense HAT's chips) a little above 3.3 V. Check before wiring it to the Pi, with the backpack unpowered: measure the resistance from its SDA pin to its VCC pin, and from SCL to VCC.
+- **About 10 kΩ or more, or nothing:** leave them. The bus stays at about 3.45 V or less, within what the chips accept.
+- **About 4.7 kΩ (marked 472) or less:** take those two resistors off (desolder them, or lift one end with the iron). The Pi has its own 1.8 kΩ pull-ups to 3.3 V, so the bus doesn't need them.
+
+**Address.** The backpack answers at **0x27** (PCF8574T) or **0x3F** (PCF8574AT). The program tries both, then the rest of 0x20-0x27 and 0x38-0x3F, so changed address jumpers still work. Nothing else on the bus uses those addresses: Sense HAT 0x1C, 0x29, 0x46, 0x5C, 0x5F, 0x6A; ADS7830 0x4B (tries 0x48-0x4A); DAC 0x4C/0x4D; ID EEPROMs 0x50/0x51 (off by default). `i2cdetect -y 1` should list it once it's wired.
+
+**First power-up.** You should see the backlight. If the text is missing, turn the blue contrast pot on the backpack slowly until characters appear. If the backlight stays off, check the backpack's backlight jumper (a 2-pin jumper next to the pins) is fitted. If `errors.log` never says `lcd: found at 0x..`, run `i2cdetect -y 1` and check SDA/SCL aren't swapped.
+
+**Power:** about 25 mA with the backlight on, about 3 mA with it off.
 
 ## 3b. Voice notes: ISD1820 board and gateway capture (v10.5)
 

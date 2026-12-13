@@ -5389,6 +5389,8 @@ def safe_shutdown():
         tripwire.stop()
     for port in module_ports():
         port.stop()
+    if second_screen is not None:
+        second_screen.goodbye()     # "Shutting down" stays on the LCD (backlight off) while the Pi halts
     sense.low_light = True
     for step in range(8, 0, -1):
         pixels = [red if i < (step * 8) else black for i in range(64)]
@@ -7196,6 +7198,24 @@ def remap_stick(events):
     return extras.remap(events) if extras is not None else events
 
 
+# =============================================================================
+# SECOND SCREEN: 16x2 I2C character LCD (logic in urbex_lcd.py, next to this file)
+# Menu names, readings in words, status icons and alarm text. No GPIO pins: it sits on the I2C bus.
+# Missing file or no LCD = the program runs exactly as before.
+# =============================================================================
+try:
+    import urbex_lcd
+except Exception as _exc:
+    urbex_lcd = None
+    log_error("urbex_lcd.py not loaded: {}".format(_exc))
+second_screen = None              # urbex_lcd.SecondScreen, created at startup
+
+
+def update_second_screen(now=None):
+    if second_screen is not None:
+        second_screen.update(now)     # catches its own errors; the LCD is written from its own thread
+
+
 BOOT_FRAMES = [                   # (sprite or None for dark, seconds, brightness)
     (None, 0.15, 1.0),
     ("blink", 0.12, 0.3), ("blink", 0.12, 0.6), ("blink", 0.30, 1.0),
@@ -7455,6 +7475,8 @@ if __name__ == "__main__":
     if envmotion is not None:
         extras = envmotion.Extras(globals())
     init_site_journal()
+    if urbex_lcd is not None:
+        second_screen = urbex_lcd.SecondScreen(globals())
     overlay_prev = False
 
     try:
@@ -7823,6 +7845,7 @@ if __name__ == "__main__":
                             menu_items[current_index][2]()
                 overlay_prev = overlay_now
 
+                update_second_screen()          # v10.6 LCD: after the screen is drawn, so it sees this pass's view
                 log_sensor_data()
                 time.sleep(0.05)
 
@@ -7840,5 +7863,7 @@ if __name__ == "__main__":
         tripwire.stop()
         for port in module_ports():
             port.stop()
+        if second_screen is not None:
+            second_screen.stop()
         sense.clear()
 
