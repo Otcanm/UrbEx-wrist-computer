@@ -540,6 +540,13 @@ def _fmt(v, span=None):
     return "{:.{}f}".format(v, places)
 
 
+def _module_label(row):
+    """Module name from a modules.csv row, with "(port 2)" for the second port. Old logs have no Port column."""
+    name = row.get("Module", "") or ""
+    port = (row.get("Port") or "").strip()
+    return "{} (port {})".format(name, port) if port and port != "1" else name
+
+
 def _pretty(event):
     return str(event or "").replace("_", " ").capitalize()
 
@@ -640,7 +647,7 @@ def render_report(data, data_dir, out_dir, program_version="", now=None):
         events.append((r["_ts"], "nav", "Navigation: {}".format(_pretty(r.get("Event"))), "#80deea", r))
     for r in data["modules"]:
         if r.get("Event") != "READING":
-            events.append((r["_ts"], "module", "Module {}: {}".format(r.get("Module", ""), _pretty(r.get("Event")).lower()),
+            events.append((r["_ts"], "module", "Module {}: {}".format(_module_label(r), _pretty(r.get("Event")).lower()),
                            "#ff7ab8", r))
     events.sort(key=lambda e: e[0])
 
@@ -698,7 +705,7 @@ def render_report(data, data_dir, out_dir, program_version="", now=None):
     by_module = {}
     for r in data["modules"]:
         if r.get("Event") == "READING" and _float(r.get("Value")) is not None:
-            by_module.setdefault((r.get("Module", ""), r.get("Unit", "")), []).append((r["_ts"], _float(r["Value"])))
+            by_module.setdefault((_module_label(r), r.get("Unit", "")), []).append((r["_ts"], _float(r["Value"])))
     for (module, unit), series in sorted(by_module.items()):
         charts.append(svg_chart(series, "Module: " + module, unit or "value", "#ff7ab8", start, end, marks))
     charts = [c for c in charts if c]

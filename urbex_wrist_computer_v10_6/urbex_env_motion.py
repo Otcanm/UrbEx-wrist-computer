@@ -297,9 +297,9 @@ class Extras:
             tripwire = app.tripwire
             if tripwire is not None and tripwire.alarm_active:
                 return True
-            module_port = app.module_port
-            if module_port is not None and module_port.alert_active:
-                return True
+            for module_port in (app.module_port, getattr(app, "module_port2", None)):
+                if module_port is not None and module_port.alert_active:
+                    return True
             return bool(app.sos_active)
         except Exception:
             return True

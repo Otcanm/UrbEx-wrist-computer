@@ -199,7 +199,7 @@ MAG_DECLINATION_DEG = 0.0         # Add your local magnetic declination (east po
 
 # --- INTERCHANGEABLE SENSOR MODULE PORT (v10, extended in v10.1) ---
 # One keyed 2x6 (12-pin) box header on the wrist takes any sensor board through its own small adapter.
-# Port pins: 1 3V3 | 2 5V | 3 GND | 4 GND | 5 SDA | 6 SCL | 7 DO (GPIO17) | 8 AO (ADS1115 A0) |
+# Port pins: 1 3V3 | 2 5V | 3 GND | 4 GND | 5 SDA | 6 SCL | 7 DO (GPIO17) | 8 AO (ADC A0) |
 #            9 ID0 (GPIO27) | 10 ID1 (GPIO22) | 11 ID2 (GPIO4) | 12 SW3V3 (3.3 V switched by GPIO26).
 # DO, AO, ID and I2C are 3.3 V signals: never 5 V. Pins 1-10 are the same as the v10 2x5 port.
 # Each adapter grounds a different combination of ID0/ID1/ID2, so the wrist knows what is plugged in.
@@ -208,38 +208,62 @@ MODULE_DO_PIN = 17                # Module digital output (comparator). 3.3 V ma
 MODULE_ID_PINS = (27, 22, 4)      # (ID0, ID1, ID2) with internal pull-ups; None = pick the module by hand only
 MODULE_POWER_PIN = 26             # Drives the PNP switch for port pin 12 (LOW = on); None = no switched rail
 MODULE_SELECT = "auto"            # Start-up choice: "auto" (ID EEPROM / ID pins), "none" or any MODULE_TYPES key
-MODULE_ADC_ENABLED = True         # Optional ADS1115 on the Sense HAT's I2C bus; missing = digital-only
+MODULE_ADC_ENABLED = True         # Optional ADC on the Sense HAT's I2C bus; missing = digital-only
+MODULE_ADC_CHIP = "ADS7830"       # "ADS7830" (Freenove 8-channel 8-bit board, the one on hand) or "ADS1115"
 MODULE_ADC_BUS = 1
-MODULE_ADC_ADDRESS = 0x48         # ADS1115 with ADDR tied to GND
-MODULE_AO_CHANNEL = 0             # ADS1115 input that the port's AO pin goes to
-MODULE_EEPROM_ENABLED = True      # v10.3: read a 24C02 ID EEPROM on the adapter (I2C, port pins 5/6)
-MODULE_EEPROM_ADDRESS = 0x50      # 24C02 with A0, A1, A2 tied to GND
+MODULE_ADC_ADDRESS = None         # None = try the chip's usual addresses (ADS7830: 0x4B, 0x48-0x4A; ADS1115: 0x48)
+MODULE_ADC_VREF = 3.3             # ADS7830 full scale: its VCC/REF. Power the Freenove board from 3.3 V, never 5 V
+MODULE_AO_CHANNEL = 0             # ADC input that the port's AO pin goes to (A0)
+MODULE_EEPROM_ENABLED = False     # 24C02 ID EEPROM on the adapter (I2C, port pins 5/6). Off: no 24C02 on hand,
+                                  # so adapters use the ID pin jumpers (or pick the module by hand in the S view)
+MODULE_EEPROM_ADDRESS = 0x50      # 24C02 with A0 (via port 1 pin 4), A1, A2 on GND
 MODULE_EEPROM_SECONDS = 0.5       # How often the port looks for an ID EEPROM
 MODULE_ID_SETTLE_SECONDS = 0.5    # ID pins must hold still this long before a swap is accepted
 MODULE_LOG_SECONDS = 5.0          # Reading log interval while a module is plugged in
 MODULE_ALERT_CLEAR_SECONDS = 2.0  # Condition must clear this long before the same alert can fire again
+# --- SECOND MODULE PORT (two modules at once) ---
+# Port 2 is a second, identical 2x6 header with the same pin order as port 1, so any adapter fits either.
+# Port 2 pins: 4 ADDR (3.3 V through 1 kOhm, not GND) | 7 DO (GPIO10, Pi pin 19) | 8 AO (ADC A1) |
+#              9 ID0 (GPIO9, Pi pin 21) | 10 ID1 (GPIO11, Pi pin 23) | 11 ID2 (GPIO8, Pi pin 24) |
+#              12 SW3V3 (GPIO7, Pi pin 26). SDA/SCL, 3V3, 5V, GND (pin 3) and the ADC are shared.
+# Pin 4's 1k pull-up only matters for EEPROM adapters (MODULE_EEPROM_ENABLED); with ID jumpers it can be left off.
+# GPIO7-11 are the SPI0 pins: keep SPI turned off (the default), which also means port 2 can't be used
+# with TRIPWIRE_TRANSPORT = "nrf24" (port 2 then stays off).
+# Both ports share one I2C bus, so the two adapters' ID EEPROMs must answer at different addresses. Each
+# EEPROM adapter wires its 24C02's A0 (chip pin 1) to port pin 4: port 1's pin 4 is GND (0x50), port 2's
+# pin 4 is pulled to 3.3 V (0x51). An older adapter with A0 on GND answers at 0x50 in either port.
+MODULE_PORT2_ENABLED = True
+MODULE2_DO_PIN = 10
+MODULE2_ID_PINS = (9, 11, 8)      # (ID0, ID1, ID2), same codes as port 1
+MODULE2_POWER_PIN = 7             # Second 2N3906 switch for port 2's pin 12 (LOW = on)
+MODULE2_AO_CHANNEL = 1            # ADC A1
+MODULE2_EEPROM_ADDRESS = 0x51     # 24C02 with A0 high (port 2's pin 4), A1, A2 low
+MODULE_SPLIT_SCREEN = True        # With a board in port 2, the S view shows port 1 on top and port 2 below
+MODULE_SWAP_OPENS_VIEW = True     # Plugging in / pulling out a board mid-trip opens the S view (hot-swap)
+MODULE_SWAP_GRACE_SECONDS = 5.0   # No view switching for boards found while the program starts
 # Thermistor board (KY-028 style: 10k NTC + 10k fixed resistor + LM393 comparator), powered from 3.3 V
 THERM_VCC = 3.3
 THERM_SERIES_OHMS = 10000.0
 THERM_R25_OHMS = 10000.0
 THERM_BETA = 3950.0
 THERM_NTC_TO_GND = True           # Flip if the reading goes DOWN when you warm the thermistor with a finger
-MODULE_TEMP_ALERT_C = 50.0        # Analog alert (needs the ADS1115); the board's pot sets the DO alert
+MODULE_TEMP_ALERT_C = 50.0        # Analog alert (needs the ADC); the board's pot sets the DO alert
 # Flame / IR board (LM393 comparator), powered from 3.3 V
 FLAME_VCC = 3.3
 # Gas board (MQ-2), heater on 5 V. On the adapter: AO through a 10k/20k divider, DO with 15k to GND
 GAS_VCC = 5.0
 GAS_DIVIDER_SCALE = 1.5           # (10k + 20k) / 20k: AO volts at the ADC x 1.5 = module AO/OUT volts
+                                  # (5 V in gives 3.33 V: the ADS7830 tops out at 3.3 V, so the last ~1 % clips)
 GAS_HAS_DO = True                 # v10.3: blue 4-pin MQ-2 board (AO DO GND VCC). Its DO (pot = threshold) raises
-                                  # the alarm, so the ADS1115 is optional. Set False for the spare red 3-pin Keyes
-                                  # board, which has only an analog OUT and then needs the ADS1115.
+                                  # the alarm, so the ADC is optional. Set False for the spare red 3-pin Keyes
+                                  # board, which has only an analog OUT and then needs the ADC.
 GAS_WARMUP_SECONDS = 120          # Readings and alerts are held off while the heater warms up
 GAS_ALERT_RATIO = 1.5             # Alert when OUT rises to this multiple of the clean-air baseline
 # MQ-135 "bad air" board (Flying-Fish, AO DO GND VCC): wired and handled exactly like the blue MQ-2,
 # with the same warm-up, baseline and ratio settings above. Not a safety device either.
 RAIN_VCC = 3.3                    # Raindrop board (v10.3 entry), powered from 3.3 V
 # Water level board (3-pin "-, +, S", analog only), powered from the switched 3.3 V pin 12 only while reading,
-# so its exposed traces are not under voltage all the time (slows corrosion). Needs the ADS1115.
+# so its exposed traces are not under voltage all the time (slows corrosion). Needs the ADC.
 WATER_VCC = 3.3
 WATER_READ_SECONDS = 2.0          # One reading every this many seconds
 WATER_SETTLE_SECONDS = 0.05       # Power-on time before the reading
@@ -3739,7 +3763,7 @@ def draw_overlay():
         draw_safety_overlay(now)
     elif tripwire is not None and tripwire.alarm_active:
         draw_alarm_overlay(now)
-    elif module_port is not None and module_port.alert_active:
+    elif alerting_module_port() is not None:
         draw_module_alert_overlay(now)
     elif checkin is not None and checkin.headsup_active(now):
         draw_safety_overlay(now)
@@ -3812,7 +3836,9 @@ def draw_tripwire():
 #   nothing grounded = no module, ID0 = temp, ID1 = flame, ID0+ID1 = gas, ID2 = water,
 #   ID0+ID2 = hall, ID1+ID2 = slot, all three = air (MQ-135). An EEPROM wins over the ID pins.
 # Without ID wires, pick the module by hand in the S view (LEFT/RIGHT); the choice is saved.
-# The Pi has no analog inputs. Without an ADS1115 only the comparator output (DO, threshold set by the
+# Two ports: ModulePort(2) is a second, identical port (menu letter "2"). With a board in port 2 the S view
+# splits (port 1 on top, port 2 below). Plugging a board in or out mid-trip opens the S view (hot-swap).
+# The Pi has no analog inputs. Without an ADC (ADS7830 or ADS1115) only the comparator output (DO, threshold set by the
 # board's blue pot) is used; with one, AO gives a temperature, a flame strength or a gas ratio.
 # The gas board is a hobby sensor: it is NOT a safety device and gives no ppm figures.
 # =============================================================================
@@ -3873,6 +3899,11 @@ MODULE_EEPROM_NAME_BYTES = 16     # layout: magic(4) | name (ASCII, zero padded,
 MODULE_HISTORY_LENGTH = 8         # one matrix column per second
 
 
+# Both module ports read the shared ADC and the I2C bus from their own threads: one lock keeps one
+# conversion (command/config write, wait, read) from being interleaved with another.
+MODULE_I2C_LOCK = threading.RLock()
+
+
 class ADS1115:
     """Minimal single-shot reader for the ADS1115 (no extra library besides smbus2 / smbus)."""
     REG_CONVERSION = 0x00
@@ -3889,6 +3920,10 @@ class ADS1115:
         self.read_volts(0)        # raises if nothing answers at this address
 
     def read_volts(self, channel):
+        with MODULE_I2C_LOCK:
+            return self._read_volts(channel)
+
+    def _read_volts(self, channel):
         config = (0x8000                         # start a single conversion
                   | ((0x4 + channel) << 12)      # single-ended AINx vs GND
                   | 0x0200                       # PGA +/-4.096 V
@@ -3915,6 +3950,53 @@ class ADS1115:
             pass
 
 
+class ADS7830:
+    """Single-ended reader for the ADS7830 (8 inputs, 8 bit), e.g. the Freenove ADC board (address 0x4B
+    as shipped). Full scale = MODULE_ADC_VREF, so 1 step is about 13 mV at 3.3 V."""
+    ADDRESSES = (0x4B, 0x48, 0x49, 0x4A)
+
+    def __init__(self, bus_number, address=None):
+        try:
+            from smbus2 import SMBus
+        except ImportError:
+            from smbus import SMBus
+        self.bus = SMBus(bus_number)
+        last = None
+        for candidate in ((address,) if address is not None else self.ADDRESSES):
+            self.address = candidate
+            try:
+                self.read_volts(0)    # raises if nothing answers at this address
+                return
+            except OSError as exc:
+                last = exc
+        self.close()
+        raise last or OSError("no ADS7830")
+
+    @staticmethod
+    def command(channel):
+        # SD=1 (single-ended), PD=01 (reference from REF/VCC, converter on); the channel bits are
+        # interleaved on this chip: CH0, CH2, CH4, CH6 are 0-3 and CH1, CH3, CH5, CH7 are 4-7.
+        return 0x84 | ((((channel << 2) | (channel >> 1)) & 0x07) << 4)
+
+    def read_volts(self, channel):
+        with MODULE_I2C_LOCK:
+            raw = self.bus.read_byte_data(self.address, self.command(channel))
+        return raw * MODULE_ADC_VREF / 255.0
+
+    def close(self):
+        try:
+            self.bus.close()
+        except Exception:
+            pass
+
+
+def open_module_adc():
+    """The module ports' shared ADC, per MODULE_ADC_CHIP. Raises when none answers."""
+    if str(MODULE_ADC_CHIP).upper() == "ADS1115":
+        return ADS1115(MODULE_ADC_BUS, MODULE_ADC_ADDRESS if MODULE_ADC_ADDRESS is not None else 0x48)
+    return ADS7830(MODULE_ADC_BUS, MODULE_ADC_ADDRESS)
+
+
 def thermistor_celsius(volts, offset=0.0):
     """KY-028 style divider -> degrees C (Beta equation). None if the reading is implausible."""
     ratio = volts / THERM_VCC
@@ -3930,7 +4012,8 @@ def thermistor_celsius(volts, offset=0.0):
 
 
 class ModuleIdEeprom:
-    """24C02 (or any 24Cxx) on the adapter: holds the module name. Shares the Sense HAT's I2C bus."""
+    """24C02 on the adapter: holds the module name. Shares the Sense HAT's I2C bus. Must be a 24C02
+    (or 24C01): bigger 24Cxx chips use A0 as a memory-block bit, so port 2's 0x51 would not work."""
 
     def __init__(self, bus_number, address):
         try:
@@ -3943,7 +4026,8 @@ class ModuleIdEeprom:
     def read_name(self):
         """None = no EEPROM answered; "" = EEPROM present but blank/garbled; else the stored name."""
         try:
-            data = bytes(self.bus.read_i2c_block_data(self.address, 0, 4 + MODULE_EEPROM_NAME_BYTES + 1))
+            with MODULE_I2C_LOCK:
+                data = bytes(self.bus.read_i2c_block_data(self.address, 0, 4 + MODULE_EEPROM_NAME_BYTES + 1))
         except OSError:
             return None
         body, check = data[:-1], data[-1]
@@ -3954,9 +4038,10 @@ class ModuleIdEeprom:
     def write_name(self, name):
         raw = name.encode("ascii")[:MODULE_EEPROM_NAME_BYTES]
         body = MODULE_EEPROM_MAGIC + raw + bytes(MODULE_EEPROM_NAME_BYTES - len(raw))
-        for offset, value in enumerate(body + bytes([crc8(body)])):
-            self.bus.write_byte_data(self.address, offset, value)
-            time.sleep(0.006)                       # 24C02 write cycle is up to 5 ms per byte
+        with MODULE_I2C_LOCK:
+            for offset, value in enumerate(body + bytes([crc8(body)])):
+                self.bus.write_byte_data(self.address, offset, value)
+                time.sleep(0.006)                   # 24C02 write cycle is up to 5 ms per byte
 
     def close(self):
         try:
@@ -3965,10 +4050,28 @@ class ModuleIdEeprom:
             pass
 
 
-class ModulePort:
-    """Polls the module port in a background thread; the main loop reads snapshot() and events."""
+def module_port_pins(number):
+    """Pins and channels of module port 1 or 2 (read at call time, so the settings above can be changed)."""
+    if number == 2:
+        return {"do": MODULE2_DO_PIN, "ids": MODULE2_ID_PINS, "power": MODULE2_POWER_PIN,
+                "ao": MODULE2_AO_CHANNEL, "eeprom": MODULE2_EEPROM_ADDRESS,
+                "settings": os.path.join(DATA_DIR, "module_settings_2.json")}
+    return {"do": MODULE_DO_PIN, "ids": MODULE_ID_PINS, "power": MODULE_POWER_PIN,
+            "ao": MODULE_AO_CHANNEL, "eeprom": MODULE_EEPROM_ADDRESS, "settings": MODULE_SETTINGS_FILE}
 
-    def __init__(self):
+
+def module_port_eeprom(number):
+    """The ID EEPROM reader for port 1 (0x50) or port 2 (0x51)."""
+    return ModuleIdEeprom(MODULE_ADC_BUS, module_port_pins(number)["eeprom"])
+
+
+class ModulePort:
+    """Polls one module port in a background thread; the main loop reads snapshot() and events.
+    ModulePort() is port 1; ModulePort(2) is the second port."""
+
+    def __init__(self, number=1):
+        self.number = number
+        self.pins = module_port_pins(number)
         self.lock = threading.Lock()
         self.events = queue.Queue()
         self.running = False
@@ -4010,7 +4113,7 @@ class ModulePort:
     # --- settings -----------------------------------------------------------
     def load_settings(self):
         try:
-            with open(MODULE_SETTINGS_FILE) as file:
+            with open(self.pins["settings"]) as file:
                 saved = json.load(file)
             if saved.get("choice") in MODULE_CHOICES:
                 self.settings["choice"] = saved["choice"]
@@ -4022,45 +4125,50 @@ class ModulePort:
 
     def save_settings(self):
         try:
-            with open(MODULE_SETTINGS_FILE, "w") as file:
+            with open(self.pins["settings"], "w") as file:
                 json.dump(self.settings, file)
         except OSError as exc:
             log_error("module settings save failed: {}".format(exc))
 
     # --- hardware -----------------------------------------------------------
     def start(self):
-        if not MODULE_PORT_ENABLED:
+        if not MODULE_PORT_ENABLED or (self.number == 2 and not MODULE_PORT2_ENABLED):
             self.error = "disabled"
             return False
+        if self.number == 2 and TRIPWIRE_TRANSPORT == "nrf24":
+            self.error = "port 2 shares GPIO7-11 with the nRF24 radio"
+            log_error("module port 2 off: {}".format(self.error))
+            return False
+        pins = self.pins
         try:
             from gpiozero import DigitalInputDevice
-            self.do_dev = DigitalInputDevice(MODULE_DO_PIN, pull_up=False)
+            self.do_dev = DigitalInputDevice(pins["do"], pull_up=False)
             try:                              # catch short pulses (sound, knock) between polls
                 self.do_dev.when_activated = self._on_edge
                 self.do_dev.when_deactivated = self._on_edge
             except Exception as exc:
                 log_error("module DO edge callbacks unavailable: {}".format(exc))
-            if MODULE_ID_PINS:
-                self.id_devs = [DigitalInputDevice(pin, pull_up=True) for pin in MODULE_ID_PINS]
-            if MODULE_POWER_PIN is not None:
+            if pins["ids"]:
+                self.id_devs = [DigitalInputDevice(pin, pull_up=True) for pin in pins["ids"]]
+            if pins["power"] is not None:
                 from gpiozero import OutputDevice
                 # PNP high-side switch: GPIO LOW = rail on. Start off.
-                self.power_dev = OutputDevice(MODULE_POWER_PIN, active_high=False, initial_value=False)
+                self.power_dev = OutputDevice(pins["power"], active_high=False, initial_value=False)
         except Exception as exc:
             self.error = "GPIO: {}".format(exc)
-            log_error("module port GPIO failed: {}".format(exc))
+            log_error("module port {} GPIO failed: {}".format(self.number, exc))
         if MODULE_EEPROM_ENABLED:
             try:
-                self.eeprom = ModuleIdEeprom(MODULE_ADC_BUS, MODULE_EEPROM_ADDRESS)
+                self.eeprom = module_port_eeprom(self.number)
             except Exception as exc:
                 self.eeprom = None
                 log_error("module ID EEPROM reader unavailable (I2C/smbus2), ID pins only: {}".format(exc))
         if MODULE_ADC_ENABLED:
             try:
-                self.adc = ADS1115(MODULE_ADC_BUS, MODULE_ADC_ADDRESS)
+                self.adc = open_module_adc()
             except Exception as exc:
                 self.adc = None
-                log_error("module ADC (ADS1115) not found, digital-only: {}".format(exc))
+                log_error("module ADC ({}) not found, digital-only: {}".format(MODULE_ADC_CHIP, exc))
         self.running = True
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
@@ -4109,7 +4217,7 @@ class ModulePort:
         self.set_power(True)
         try:
             time.sleep(WATER_SETTLE_SECONDS)
-            return self.adc.read_volts(MODULE_AO_CHANNEL)
+            return self.adc.read_volts(self.pins["ao"])
         finally:
             self.set_power(False)
 
@@ -4118,7 +4226,7 @@ class ModulePort:
             try:
                 self.poll()
             except Exception as exc:
-                log_error("module port poll: {}".format(exc))
+                log_error("module port {} poll: {}".format(self.number, exc))
                 time.sleep(0.5)
             time.sleep(0.1)
 
@@ -4161,9 +4269,9 @@ class ModulePort:
             if self.module == "water":
                 ao = self.read_water(now)
             elif self.adc is not None and self.module not in MODULE_DIGITAL_ONLY:
-                ao = self.adc.read_volts(MODULE_AO_CHANNEL)
+                ao = self.adc.read_volts(self.pins["ao"])
         except Exception as exc:
-            log_error("module ADC read: {}".format(exc))
+            log_error("module port {} ADC read: {}".format(self.number, exc))
         with self.lock:
             module, source = self.wanted_module()
             if module != self.module:
@@ -4320,6 +4428,7 @@ class ModulePort:
     def snapshot(self):
         with self.lock:
             return {
+                "port": self.number,
                 "module": self.module, "source": self.source, "choice": self.settings["choice"],
                 "detected": self.detected, "do_raw": self.do_raw, "do_active": self.do_active,
                 "eeprom": self.eeprom_name,
@@ -4332,9 +4441,23 @@ class ModulePort:
             }
 
 
-module_port = None                # ModulePort instance, created at startup
+module_port = None                # ModulePort instance (port 1), created at startup
+module_port2 = None               # ModulePort(2), created at startup when MODULE_PORT2_ENABLED
 module_choice_shown_until = 0.0
 last_module_haptic = 0.0
+
+
+def module_ports():
+    """The module ports that exist, port 1 first."""
+    return [port for port in (module_port, module_port2) if port is not None]
+
+
+def alerting_module_port():
+    """The first port with an unacknowledged alert, or None."""
+    for port in module_ports():
+        if port.alert_active:
+            return port
+    return None
 
 
 def module_value_text(snap):
@@ -4350,8 +4473,9 @@ def module_value_text(snap):
     return round(value, 3), "x_baseline"
 
 
-def log_module_event(kind, module):
-    snap = module_port.snapshot()
+def log_module_event(kind, module, port=None):
+    port = module_port if port is None else port
+    snap = port.snapshot()
     if kind in ("ALERT", "ACK", "CLEAR") and module in MODULE_TYPES:
         kind = "{}_{}".format(kind, MODULE_TYPES[module]["alert"])
     if snap["module"] != module:          # e.g. REMOVED: the reading belongs to another board
@@ -4363,12 +4487,12 @@ def log_module_event(kind, module):
             writer = csv.writer(file)
             if new_file:
                 writer.writerow(["Timestamp", "Event", "Module", "Source", "DO_raw", "DO_active",
-                                 "AO_V", "Value", "Unit", "Steps"])
+                                 "AO_V", "Value", "Unit", "Steps", "Port"])
             writer.writerow([
                 datetime.datetime.now().isoformat(timespec="seconds"), kind, module,
                 snap["source"], "" if snap["do_raw"] is None else snap["do_raw"],
                 int(snap["do_active"]), "" if snap["ao"] is None else round(snap["ao"], 3),
-                value, unit, step_count,
+                value, unit, step_count, getattr(port, "number", 1),
             ])
     except OSError as exc:
         log_error("module log write failed: {}".format(exc))
@@ -4377,36 +4501,72 @@ def log_module_event(kind, module):
 def process_module_events():
     """Log module events, buzz and wake on alerts. Call once per main-loop pass."""
     global screen_asleep, last_interaction_time, last_module_haptic
-    if module_port is None:
+    ports = module_ports()
+    if not ports:
         return
     now = time.time()
-    while True:
-        try:
-            kind, module, _stamp = module_port.events.get_nowait()
-        except queue.Empty:
-            break
-        log_module_event(kind, module)
-        if kind == "ALERT":
-            screen_asleep = False
-            last_interaction_time = now
-            last_module_haptic = 0.0
-            write_exploration_marker("MODULE_{}".format(MODULE_TYPES[module]["alert"]))
-        elif kind in ("INSERTED", "REMOVED"):
-            alert_pattern(((0.06, 0.0),))
-            cat_notify(now)
-    if module_port.alert_active and now - last_module_haptic > 3.0:
+    for port in ports:
+        while True:
+            try:
+                kind, module, _stamp = port.events.get_nowait()
+            except queue.Empty:
+                break
+            log_module_event(kind, module, port)
+            if kind == "ALERT":
+                screen_asleep = False
+                last_interaction_time = now
+                last_module_haptic = 0.0
+                marker = "MODULE_{}".format(MODULE_TYPES[module]["alert"])
+                write_exploration_marker(marker if port.number == 1 else "{}_P{}".format(marker, port.number))
+            elif kind in ("INSERTED", "REMOVED"):
+                alert_pattern(((0.06, 0.0),))
+                cat_notify(now)
+                module_swap_show(now)
+    if alerting_module_port() is not None and now - last_module_haptic > 3.0:
         last_module_haptic = now
         alert_pattern(((0.25, 0.1), (0.25, 0.1), (0.25, 0.0)), sound=True)
 
 
+MODULE_SWAP_KEEP_VIEWS = ("Y", "V", "N", "B")   # keyboard, camera, voice notes, navigation: never pulled away
+module_started_at = time.time()
+
+
+def module_swap_show(now):
+    """Hot-swap: a board plugged in or pulled out mid-trip opens the S view (split when port 2 has a board),
+    unless a game, the keyboard, the camera, voice notes, navigation or the time tools are open.
+    Alarms and alerts are overlays, so they still own the screen over this."""
+    global current_index, in_sensor_view, screen_asleep, last_interaction_time
+    if not MODULE_SWAP_OPENS_VIEW or now - module_started_at < MODULE_SWAP_GRACE_SECONDS:
+        return False
+    try:
+        if active_game is not None or in_games_menu or in_time_menu:
+            return False
+        letter = menu_items[current_index][0]
+        if in_sensor_view and letter in MODULE_SWAP_KEEP_VIEWS:
+            return False
+        target = [item[0] for item in menu_items].index("S")
+    except (NameError, ValueError, IndexError):
+        return False                      # main loop not set up (tests) or no S view
+    current_index = target
+    in_sensor_view = True
+    screen_asleep = False
+    last_interaction_time = now
+    sense.low_light = True
+    return True
+
+
 def draw_module_alert_overlay(now):
     sense.low_light = False
-    color = MODULE_ALERT_COLORS.get(module_port.alert_kind, orange)
+    port = alerting_module_port() or module_port
+    color = MODULE_ALERT_COLORS.get(port.alert_kind, orange)
     pixels = [color if int(now * 5) % 2 == 0 else black] * 64
     # Dark 2x2 centre so a module alert never looks exactly like a tripwire alarm
     for row in (3, 4):
         for col in (3, 4):
             pixels[row * 8 + col] = black
+    if port.number == 2:                  # port 2: the four corners stay dark as well
+        for index in (0, 7, 56, 63):
+            pixels[index] = black
     sense.set_pixels(pixels)
 
 
@@ -4423,8 +4583,8 @@ def module_bar_level(snap, value):
     return max(0, min(6, int(round(fraction * 6))))
 
 
-def draw_module():
-    """S view.
+def draw_module(port=None):
+    """S view (port 1); the "2" view draws port 2 the same way.
     Row 0: cols 0-5 = module colour (grey = none), col 6 = ADC (green ok / dim red none),
            col 7 = how it was chosen (white = ID pins, blue = by hand).
     Row 1: DO state (red = active, dim green = idle, dark = board has no DO). Magenta col 7 = DO inverted.
@@ -4433,13 +4593,22 @@ def draw_module():
     Gas warm-up: blue rows fill as the heater warms. LEFT/RIGHT shows the hand choice letter."""
     sense.low_light = True
     now = time.time()
-    if module_port is None:
+    port = module_port if port is None else port
+    if port is None:
         return
-    snap = module_port.snapshot()
+    snap = port.snapshot()
     if now < module_choice_shown_until:
         letter, color = MODULE_CHOICE_LETTERS[snap["choice"]]
         sense.show_letter(letter, text_colour=color, back_colour=black)
         return
+    if MODULE_SPLIT_SCREEN and port is module_port and module_port2 is not None:
+        snap2 = module_port2.snapshot()
+        if snap2["module"] is not None:
+            pixels = [black] * 64
+            draw_module_half(pixels, snap, 0, now)
+            draw_module_half(pixels, snap2, 4, now)
+            sense.set_pixels(pixels)
+            return
     pixels = [black] * 64
     if not snap["gpio"]:
         for i in range(8):                       # red X: GPIO did not start
@@ -4503,20 +4672,79 @@ def draw_module():
     sense.set_pixels(pixels)
 
 
-def module_view_press(direction):
-    """Joystick in the S view: LEFT/RIGHT = choose module (auto/temp/flame/gas/none),
-    UP = calibrate (temp: match the Sense HAT; gas: clean-air baseline), DOWN = invert DO."""
+def draw_module_half(pixels, snap, top, now):
+    """Split S view: one port in 4 rows from row `top` (0 = port 1, 4 = port 2).
+    Row top: cols 0-5 module colour, col 6 ADC, col 7 white = ID / blue = by hand.
+    Rows top+1..top+3: last 8 seconds, newest on the right (bar height = reading, red = DO active).
+    Warm-up fills blue; grey dash = no board; yellow ? row = unknown EEPROM; yellow dots = needs the ADC."""
+    base = top * 8
+    if not snap["gpio"]:
+        for col in range(8):
+            pixels[base + 8 + col] = red          # red bar: this port's GPIO did not start
+        return
+    module = snap["module"]
+    info = MODULE_TYPES.get(module)
+    head = info["color"] if info else (40, 40, 40)
+    for col in range(6):
+        pixels[base + col] = head
+    pixels[base + 6] = green if snap["adc"] else (60, 0, 0)
+    pixels[base + 7] = white if snap["source"] == "id" else blue
+    if info is None:
+        dash = yellow if snap["eeprom"] is not None and snap["source"] == "id" else gray
+        for col in (2, 3, 4, 5):
+            pixels[base + 16 + col] = dash
+        return
+    if snap["warming"]:
+        lit = int((1.0 - snap["warm_left"] / float(GAS_WARMUP_SECONDS)) * 24)
+        for i in range(lit):
+            pixels[base + 8 + i] = (0, 0, 120)
+        return
+    if MODULE_NEEDS_ADC.get(module) and not snap["adc"]:
+        for col in (1, 3, 5):
+            pixels[base + 16 + col] = yellow
+        return
+    history = snap["history"]
+    start_col = 8 - len(history)
+    for offset, (active, value) in enumerate(history):
+        col = start_col + offset
+        if snap["adc"] and module not in MODULE_DIGITAL_ONLY:
+            level = (module_bar_level(snap, value) + 1) // 2      # 0..6 -> 0..3 rows
+            color = red if active else info["color"]
+            if value is None:
+                pixels[base + 24 + col] = (60, 60, 60)
+            for k in range(level):
+                pixels[base + (3 - k) * 8 + col] = color
+            if active and level == 0:
+                pixels[base + 24 + col] = red
+        elif active:
+            for row in (1, 2, 3):
+                pixels[base + row * 8 + col] = red
+        elif info["has_do"]:
+            pixels[base + 24 + col] = (0, 40, 0)                   # idle DO: dim green floor
+
+
+def draw_module2():
+    """The "2" view: module port 2."""
+    if module_port2 is not None:
+        draw_module(module_port2)
+
+
+def module_view_press(direction, port=None):
+    """Joystick in the S view (or the "2" view, port given): LEFT/RIGHT = choose module
+    (auto/temp/flame/gas/none), UP = calibrate (temp: match the Sense HAT; gas: clean-air baseline),
+    DOWN = invert DO."""
     global module_choice_shown_until
-    if module_port is None:
+    port = module_port if port is None else port
+    if port is None:
         return
     if direction in ("left", "right"):
-        module_port.cycle_choice(1 if direction == "right" else -1)
+        port.cycle_choice(1 if direction == "right" else -1)
         module_choice_shown_until = time.time() + 1.0
     elif direction == "up":
-        reference = get_calibrated_temp() if module_port.module == "temp" else None
-        flash_confirm(green if module_port.calibrate(reference) else red)
+        reference = get_calibrated_temp() if port.module == "temp" else None
+        flash_confirm(green if port.calibrate(reference) else red)
     elif direction == "down":
-        result = module_port.toggle_invert()
+        result = port.toggle_invert()
         if result is not None:
             flash_confirm(magenta if result else white)
 
@@ -5159,8 +5387,8 @@ def safe_shutdown():
         audio_out.stop()
     if tripwire is not None:
         tripwire.stop()
-    if module_port is not None:
-        module_port.stop()
+    for port in module_ports():
+        port.stop()
     sense.low_light = True
     for step in range(8, 0, -1):
         pixels = [red if i < (step * 8) else black for i in range(64)]
@@ -6681,7 +6909,7 @@ def cat_alert_now(now):
     return bool(top_safety_alert() is not None
                 or (checkin is not None and checkin.headsup_active(now))
                 or (tripwire is not None and tripwire.alarm_active)
-                or (module_port is not None and module_port.alert_active))
+                or alerting_module_port() is not None)
 
 
 def cat_quiet_now(now):
@@ -6690,13 +6918,14 @@ def cat_quiet_now(now):
 
 
 def cat_gas_ratio():
-    """Gas/air module ratio once the heater has warmed up and has a baseline, else None."""
-    if module_port is None:
-        return None
-    snap = module_port.snapshot()
-    if snap["module"] not in MQ_MODULES or snap["warming"]:
-        return None
-    return snap["value"]
+    """Gas/air module ratio once the heater has warmed up and has a baseline, else None.
+    With two gas/air boards plugged in, the higher ratio counts."""
+    ratios = []
+    for port in module_ports():
+        snap = port.snapshot()
+        if snap["module"] in MQ_MODULES and not snap["warming"] and snap["value"] is not None:
+            ratios.append(snap["value"])
+    return max(ratios) if ratios else None
 
 
 def cat_light_level():
@@ -7103,6 +7332,7 @@ menu_items = [
     ("J", sky_blue, draw_journal),
     ("R", red, draw_tripwire),
     ("S", coral, draw_module),
+    ("2", coral, draw_module2),       # module port 2 (dropped below when MODULE_PORT2_ENABLED is False)
     ("Y", orchid, draw_keyboard),
     ("N", gold, draw_voice),
     ("Z", pink, draw_cat),
@@ -7111,6 +7341,8 @@ menu_items = [
     ("F", orange, draw_mandown),
     ("G", yellow, draw_game_screen),
 ]
+if not MODULE_PORT2_ENABLED:
+    menu_items = [item for item in menu_items if item[0] != "2"]
 
 GAME_MENU_ITEMS = [
     ("S", green, "Snake"),
@@ -7144,19 +7376,31 @@ def update_menu_letter():
 
 
 def module_id_tool(argv):
-    """--write-id <name> / --read-id: program or check an adapter's ID EEPROM, then exit."""
-    import sys
-    eeprom = ModuleIdEeprom(MODULE_ADC_BUS, MODULE_EEPROM_ADDRESS)
+    """--write-id <name> / --read-id [--port 2]: program or check an adapter's ID EEPROM, then exit.
+    --port picks which port the adapter is plugged into (default 1)."""
+    argv = list(argv)
+    number = 1
+    if "--port" in argv:
+        at = argv.index("--port")
+        try:
+            number = int(argv[at + 1])
+        except (IndexError, ValueError):
+            number = 0
+        del argv[at:at + 2]
+        if number not in (1, 2):
+            print("--port takes 1 or 2")
+            return 2
+    eeprom = module_port_eeprom(number)
     if argv[1] == "--read-id":
         name = eeprom.read_name()
-        print("no EEPROM at 0x{:02X}".format(MODULE_EEPROM_ADDRESS) if name is None
+        print("no EEPROM at 0x{:02X}".format(eeprom.address) if name is None
               else "blank or unreadable" if name == "" else name)
         return 0
     if len(argv) < 3 or argv[2] not in MODULE_TYPES:
         print("usage: --write-id <name>, where name is one of: " + ", ".join(MODULE_TYPES))
         return 2
     if eeprom.read_name() is None:
-        print("no EEPROM answered at 0x{:02X}: check the adapter is plugged in".format(MODULE_EEPROM_ADDRESS))
+        print("no EEPROM answered at 0x{:02X}: check the adapter is plugged in (and its A0 goes to port pin 4)".format(eeprom.address))
         return 1
     eeprom.write_name(argv[2])
     ok = eeprom.read_name() == argv[2]
@@ -7193,6 +7437,11 @@ if __name__ == "__main__":
     module_port = ModulePort()
     if not module_port.start():
         log_error("module port unavailable: {}".format(module_port.error))
+    if MODULE_PORT2_ENABLED:
+        module_port2 = ModulePort(2)
+        if not module_port2.start():
+            log_error("module port 2 unavailable: {}".format(module_port2.error))
+    module_started_at = time.time()  # hot-swap view switching starts MODULE_SWAP_GRACE_SECONDS from here
     checkin = CheckInTimer()
     mandown = ManDownMonitor()
     audio_out = AudioOut()
@@ -7246,9 +7495,10 @@ if __name__ == "__main__":
                         continue
 
                     # A sensor-module alert: the first press silences it (same rule as the tripwire).
-                    if module_port.alert_active:
+                    if alerting_module_port() is not None:
                         if event.action == ACTION_PRESSED:
-                            module_port.acknowledge()
+                            for port in module_ports():
+                                port.acknowledge()
                         if event.direction == "middle" and event.action == ACTION_RELEASED:
                             middle_press_time = None
                         continue
@@ -7489,6 +7739,9 @@ if __name__ == "__main__":
                         elif in_sensor_view and active_mode == "S":
                             module_view_press(event.direction)
 
+                        elif in_sensor_view and active_mode == "2":
+                            module_view_press(event.direction, module_port2)
+
                         elif in_sensor_view and active_mode == "I":
                             checkin_view_press(event.direction)
 
@@ -7542,7 +7795,7 @@ if __name__ == "__main__":
                     break
 
                 # Overlays (alarm > SOS > torch) take over the screen in any menu.
-                overlay_now = bool(tripwire.alarm_active or module_port.alert_active
+                overlay_now = bool(tripwire.alarm_active or alerting_module_port() is not None
                                    or safety_overlay_active(time.time())
                                    or sos_active or torch_overlay)
                 is_flashlight = ((in_sensor_view and menu_items[current_index][0] in ("L", "Q")) or overlay_now
@@ -7585,7 +7838,7 @@ if __name__ == "__main__":
         if audio_out is not None:
             audio_out.stop()
         tripwire.stop()
-        if module_port is not None:
-            module_port.stop()
+        for port in module_ports():
+            port.stop()
         sense.clear()
 

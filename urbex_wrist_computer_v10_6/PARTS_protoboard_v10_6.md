@@ -26,15 +26,15 @@ The v10.4 check-in timer and man-down alert need no new parts. They use the Sens
 |-----|------|-------|
 | 1 | 2x6 shrouded box header, 2.54 mm, straight | the wrist socket; the shroud's notch is the key (v10.1: was 2x5) |
 | 1 per board | 2x6 IDC female plug + 12-way ribbon (or 2x6 female header on scrap protoboard) | one adapter per sensor board |
-| 1 per new adapter | 24C02 I2C EEPROM, DIP-8 (AT24C02 or similar) + DIP-8 socket | holds the board's name; works without the ADS1115 |
-| 1 per new adapter | 100 nF ceramic capacitor | across the 24C02's VCC and GND |
-| 1 | ADS1115 breakout (16-bit, 4-channel, I2C) | optional; needed only for the water board (and the spare Keyes gas board). Gives graphs/levels for the others and for °C / flame strength; power from 3.3 V, ADDR to GND |
+| (not on hand, skipped) | 24C02 I2C EEPROM + 100 nF per adapter | optional; the program defaults to ID jumpers now (`MODULE_EEPROM_ENABLED = False`) |
+| (have) 1 | Freenove ADS7830 ADC board (8-bit, 8-channel, I2C, 0x4B) | the module ADC (default `MODULE_ADC_CHIP = "ADS7830"`): VCC to 3.3 V, GND, SDA, SCL, A0 = port 1 pin 8, A1 = port 2 pin 8; check REF reads 3.3 V and COM 0 V. Needed only for the water board (and the spare Keyes gas board); gives graphs/levels for the others |
+| (alternative) | ADS1115 breakout | not on hand; still supported with `MODULE_ADC_CHIP = "ADS1115"` |
 | 1 | 1 kΩ resistor | in series between port pin 7 (DO) and GPIO17 |
 | 2 | 10 kΩ resistor | MQ-2 and MQ-135 adapters, AO to port pin 8 |
 | 2 | 20 kΩ resistor | MQ-2 and MQ-135 adapters, port pin 8 to GND (5 V becomes 3.33 V) |
 | 2 | 15 kΩ resistor | MQ-2 and MQ-135 adapters, port pin 7 to GND (5 V DO becomes about 3.0 V) |
-| 1 | 10 µF capacitor | across 5V-GND at the box header (gas heater surge) |
-| 1 | Small protoboard, ~3 x 4 cm | the port board: box header, ADS1115, resistor, capacitor, SDA/SCL pass-through pins |
+| 1 | 10 µF capacitor | across 5V-GND at the box header (gas heater surge); capacitors arriving soon, fit before using an MQ board |
+| 1 | Small protoboard, ~3 x 4 cm | the port board: box header, ADC board, resistor, capacitor, SDA/SCL pass-through pins |
 | 2 | Male header pins | SDA/SCL pass-through for the Sense HAT jumpers |
 | ~11 | Female-female jumper wires | Pi pins 3, 4, 5, 7, 9, 11, 13, 14, 15, 17, 37 to the port board |
 | 1 | 2N3906 PNP transistor | switched 3.3 V for port pin 12 (water board); emitter to 3V3, collector to pin 12 |
@@ -42,8 +42,16 @@ The v10.4 check-in timer and man-down alert need no new parts. They use the Sens
 | 1 | 10 kΩ resistor | 2N3906 base to emitter, keeps it off at boot |
 | 1 | 15 kΩ resistor | hall adapter: port pin 7 to GND (brings the 5 V board's DO down to about 3.0 V) |
 | - | Short wire for ID jumpers (adapters without an EEPROM) | thermistor: ID0; flame: ID1; gas: ID0 + ID1; water: ID2; hall: ID0 + ID2; slot: ID1 + ID2; MQ-135: all three |
+| **Second port (two modules at once): same kinds of parts as port 1, nothing new to buy** | | |
+| 1 | 2x6 box header, 2.54 mm | port 2, in dock 2. A shrouded one if you have a second; otherwise cut a 2x6 block from male header strip (the sled's plug pocket keeps the plug the right way round) |
+| (skip for now) | 1 kΩ resistor | port 2 pin 4 to 3.3 V: EEPROM address strap (0x51), only needed with EEPROM adapters |
+| 1 | 1 kΩ resistor | in series between port 2 pin 7 (DO) and GPIO10 |
+| 1 | 2N3906 PNP transistor + 1 kΩ + 10 kΩ | port 2's switched 3.3 V (pin 12): base via 1 kΩ to GPIO7, 10 kΩ base to emitter |
+| 1 | 10 µF capacitor | across 5V-GND at port 2's header (when the capacitors arrive) |
+| 5 | Female-female jumper wires | Pi pins 19, 21, 23, 24, 26 to the hub board |
+| - | Protoboard offcuts | two header boards (one per dock, about 30 x 20 mm) and the hub board (about 62 x 36 mm, in the port-side pod) |
 | (have) | thermistor, flame/IR, blue 4-pin MQ-2, MQ-135 (Flying-Fish), water level, A3144 hall, slot photo interrupter | modules supported now; the red Keyes MQ-2 is a spare; the water board is a consumable |
-| (have) | sound, knock, IR obstacle, tilt, reed, raindrop boards | supported in software; each needs an EEPROM adapter |
+| (have) | sound, knock, IR obstacle, tilt, reed, raindrop boards | supported in software; with no EEPROMs, pick them by hand in the S view (or `2` view for port 2) |
 
 # Voice notes and audio out parts list (v10.5)
 
