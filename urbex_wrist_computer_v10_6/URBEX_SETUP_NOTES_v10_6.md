@@ -24,7 +24,7 @@ Settings are at the top of `urbex_lcd.py` (`LCD_ENABLED`, `LCD_ADDRESS`, `LCD_RE
 
 **Tested (no hardware):** `tests/test_lcd.py` (131 checks) runs the driver against a fake PCF8574 + HD44780. It covers start-up, the custom icons, rewriting only changed characters, every menu name fitting on the LCD, every view's text, the split module view, the keyboard text, status icons, alarm order and blinking, backlight sleep, unplug and replug, the 0x27 and 0x3F addresses, no LCD at all, the background thread and the shutdown text. `tests/smoke_lcd.py` runs the real main loop with the fake LCD: menu names, the T view, a flame alert (the first press still only silences it), and unplug and replug. Every earlier test passes. **Not tested on hardware.**
 
-**Bracer:** a snap-on LCD hood for the Pi lid is in `enclosure/v5/` (README "Second screen").
+**Bracer:** the LCD sits in a slim wing that clips onto the box's port-side wall, beside the Sense HAT, with its top flush with the HAT so both screens face up side by side. The box keeps its 27 mm. Files are in `enclosure/v5/` (README "Second screen: LCD wing beside the Sense HAT"). The older hood and flush-lid versions are still in the .scad as `lcd_mode = "hood"` and `"flush"`.
 
 ### Built with the parts on hand: ADS7830 ADC and ID jumpers (2026-12-12)
 
@@ -456,7 +456,7 @@ The LCD is a standard 1602 (HD44780) with a PCF8574 I2C backpack soldered on the
 | SDA | the shared SDA (Pi pin 3), on the hub board's pass-through | same bus as the Sense HAT |
 | SCL | the shared SCL (Pi pin 5) | |
 
-The wires: four female-female jumper wires from the backpack's pins down through the Pi lid's LCD wire hole, across the Pi bay and out the port-side wire hole to the hub board in the port-side pod. On the hub board, a 1x4 pin header (GND, LCD VCC, SDA, SCL) takes them, with the 2N3904 beside it. Or solder the four wires straight to the board. Unplug the four wires at the backpack when you open the Pi lid.
+The wires: four female-female jumper wires from the backpack's pins (they point to the wrist end of the LCD wing), out of the wing's open bottom, along the top of the port pod lid and in through its notch at the elbow end to the hub board. On the hub board, a 1x4 pin header (GND, LCD VCC, SDA, SCL) takes them, with the 2N3904 beside it. Or solder the four wires straight to the board. Unplug the four wires at the backpack when you open the Pi lid.
 
 **Why 4.3 V and not 5 V.** The Pi's I2C bus runs at 3.3 V. At 5 V, the PCF8574 counts a "high" only from 3.5 V (0.7 x VCC), so the Pi's 3.3 V is slightly too low and the backpack can miss bits. At about 4.3 V its threshold drops to about 3.0 V, so 3.3 V reads cleanly. The LCD itself works at 4.3 V; just turn the contrast pot a little further. At 3.3 V most of these LCDs show nothing, so don't power it from 3.3 V. The 2N3904 is the same "spare transistor as a diode" trick the motor driver uses, and the backpack draws only about 20-30 mA, well inside its rating.
 
