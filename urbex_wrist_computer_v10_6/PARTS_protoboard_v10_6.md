@@ -29,6 +29,9 @@ The v10.4 check-in timer and man-down alert need no new parts. They use the Sens
 | (not on hand, skipped) | 24C02 I2C EEPROM + 100 nF per adapter | optional; the program defaults to ID jumpers now (`MODULE_EEPROM_ENABLED = False`) |
 | (have) 1 | Freenove ADS7830 ADC board (8-bit, 8-channel, I2C, 0x4B) | the module ADC (default `MODULE_ADC_CHIP = "ADS7830"`): VCC to 3.3 V, GND, SDA, SCL, A0 = port 1 pin 8, A1 = port 2 pin 8; check REF reads 3.3 V and COM 0 V. Needed only for the water board (and the spare Keyes gas board); gives graphs/levels for the others |
 | (alternative) | ADS1115 breakout | not on hand; still supported with `MODULE_ADC_CHIP = "ADS1115"` |
+| (have) 1 | 1602 16x2 character LCD with PCF8574 I2C backpack | second screen (`urbex_lcd.py`): GND, VCC, SDA, SCL to the hub board; address 0x27 or 0x3F. Setup notes section 3c |
+| (have) 1 | 2N3904 | wired as a diode (base + collector to 5 V, emitter to the LCD's VCC): about 4.3 V for the LCD |
+| (have) 1 | 1x4 pin header + 4 female-female jumper wires | LCD connection on the hub board (or solder the wires) |
 | 1 | 1 kΩ resistor | in series between port pin 7 (DO) and GPIO17 |
 | 2 | 10 kΩ resistor | MQ-2 and MQ-135 adapters, AO to port pin 8 |
 | 2 | 20 kΩ resistor | MQ-2 and MQ-135 adapters, port pin 8 to GND (5 V becomes 3.33 V) |
