@@ -2,6 +2,7 @@ import sys, os, tempfile, runpy, threading, time
 HOME=tempfile.mkdtemp(); os.environ["HOME"]=HOME
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),"fakes"))
 import gpiozero, smbus2, sense_hat, subprocess
+import modules_switch; sys.argv[1] = modules_switch.with_modules(sys.argv[1])   # modules are off for now: test them switched on
 subprocess.run=lambda *a,**k: None
 P=gpiozero.PINS
 src=open(sys.argv[1]).read()

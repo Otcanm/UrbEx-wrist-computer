@@ -2,9 +2,22 @@
 
 **Current program:** `urbex_wrist_computer_v10_6.py` (v10.5 and earlier are kept unchanged). **Gateway sketch:** v11.2 (`/v11.2/urbex_gateway_espnow/`)  
 **Operating system:** Raspberry Pi OS **Trixie** (not Bookworm)  
-**Main hardware target:** Raspberry Pi 5 with Sense HAT; ESP32 tripwire node with an ESP32 gateway on USB (ESP-NOW; nRF24L01 still supported), camera, haptic motor, active buzzer, and a universal plug for interchangeable sensor modules.
+**Main hardware target:** Raspberry Pi 5 with Sense HAT; ESP32 tripwire node with an ESP32 gateway on USB (ESP-NOW; nRF24L01 still supported), camera, haptic motor and active buzzer. (The universal plug for interchangeable sensor modules is switched off for now, see below.)
 
 These notes describe the v10.6 Python program and the ESP32 sketches that go with it: `urbex_tripwire_node_espnow.ino` (flashed on each of two tripwire boards, with a laser, a **BPW77NA phototransistor** beam receiver and an RC522 RFID reader) and `urbex_gateway_espnow.ino` (a third ESP32 plugged into the Pi). The Raspberry Pi cannot speak ESP-NOW itself, so the gateway relays between the nodes (ESP-NOW) and the Pi (USB serial).
+
+### Interchangeable sensor modules: removed for now (2026-12-14)
+
+The sensor-module ports (menu letters **`S`** and **`2`**, the docks, adapters and hot-swap) are **switched off**. One line does it: `MODULE_PORT_ENABLED = False` near the top of the program. With it off:
+
+* The menu has no `S` or `2` view, no module port starts, and there are no module alerts or `modules.csv`.
+* None of the module GPIOs are touched: **GPIO17, 27, 22, 4, 26** (port 1) and **GPIO10, 9, 11, 8, 7** (port 2) are free.
+* `--write-id` / `--read-id` just say the modules are switched off.
+* Nothing else changes. The cat's gas moods simply never fire (no gas board), and the LCD, journal, navigation and alarms work as before.
+
+**Hardware you can skip:** the box headers, the adapters, the ADS7830, both 2N3906 switches and their resistors, the 10 µF header capacitors and the dock wiring (Pi pins 7, 11, 13, 15, 37 and 19, 21, 23, 24, 26). The LCD still needs its own four wires (GND, 5 V through the 2N3904 diode, SDA, SCL) as in section 3c, which no longer have to pass through the hub board.
+
+**Bringing them back:** set `MODULE_PORT_ENABLED = True`. All the module code, its settings and every section below about it are kept unchanged. The last commit with modules switched on is `faec136` on main. The module tests still run against a copy with the switch on (`tests/fakes/modules_switch.py`), so that code stays tested; `tests/smoke_no_modules.py` checks the switched-off default.
 
 ### Added on top of v10.6: second screen, a 16x2 LCD (2026-12-13)
 
@@ -360,6 +373,8 @@ All GPIO numbers in the program are **BCM** numbers. Check the Sense HAT and Pi 
 
 ## 3a. Universal sensor-module port (v10.3)
 
+> **Removed for now (2026-12-14):** skip this section while `MODULE_PORT_ENABLED = False`. Kept for when the modules come back.
+
 See `module_port_wiring_v10_3.png` for the drawing. The idea: one fixed socket on the wrist, and every sensor board carries its own tiny adapter that turns its pins into the same 10-pin plug. The adapter also tells the Pi which board it is, and keeps anything above 3.3 V away from the Pi.
 
 **Port pinout** (2x6 shrouded box header, 2.54 mm, key notch toward the outside of the wrist):
@@ -675,6 +690,8 @@ N M Tab Caps Enter Space Bksp
 - Leaving the mode needs the 2.5-3 s middle hold because a normal middle press types the key. To test without a desktop, run the program from a console: the keys type into that console.
 
 ## 5b. Sensor-module view (menu letter `S`)
+
+> **Removed for now (2026-12-14):** no `S` or `2` view while `MODULE_PORT_ENABLED = False`.
 
 **Screen:**
 

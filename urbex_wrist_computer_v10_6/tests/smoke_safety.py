@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "fak
 import gpiozero, smbus2, sense_hat, subprocess
 subprocess.run = lambda *a, **k: None
 src = open(sys.argv[1]).read()
-letters = [l.strip()[2] for l in src.split("menu_items = [")[1].split("]")[0].splitlines() if l.strip().startswith('("')]
+import modules_switch; letters = modules_switch.menu_letters(src)
 S = sense_hat.Stick
 D = os.path.join(HOME, "urbex_data")
 LOG = os.path.join(D, "safety_events.csv")

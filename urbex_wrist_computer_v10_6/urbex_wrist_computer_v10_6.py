@@ -203,7 +203,10 @@ MAG_DECLINATION_DEG = 0.0         # Add your local magnetic declination (east po
 #            9 ID0 (GPIO27) | 10 ID1 (GPIO22) | 11 ID2 (GPIO4) | 12 SW3V3 (3.3 V switched by GPIO26).
 # DO, AO, ID and I2C are 3.3 V signals: never 5 V. Pins 1-10 are the same as the v10 2x5 port.
 # Each adapter grounds a different combination of ID0/ID1/ID2, so the wrist knows what is plugged in.
-MODULE_PORT_ENABLED = True
+# REMOVED FOR NOW (2026-12-14): the interchangeable modules are switched off. With this False there is no S or 2
+# view, no module port is started, none of the module GPIOs (17, 27, 22, 4, 26 and 10, 9, 11, 8, 7) are touched,
+# no module alerts, and --write-id / --read-id refuse. All the code below is kept: set True to bring them back.
+MODULE_PORT_ENABLED = False
 MODULE_DO_PIN = 17                # Module digital output (comparator). 3.3 V max at this pin!
 MODULE_ID_PINS = (27, 22, 4)      # (ID0, ID1, ID2) with internal pull-ups; None = pick the module by hand only
 MODULE_POWER_PIN = 26             # Drives the PNP switch for port pin 12 (LOW = on); None = no switched rail
@@ -232,7 +235,7 @@ MODULE_ALERT_CLEAR_SECONDS = 2.0  # Condition must clear this long before the sa
 # Both ports share one I2C bus, so the two adapters' ID EEPROMs must answer at different addresses. Each
 # EEPROM adapter wires its 24C02's A0 (chip pin 1) to port pin 4: port 1's pin 4 is GND (0x50), port 2's
 # pin 4 is pulled to 3.3 V (0x51). An older adapter with A0 on GND answers at 0x50 in either port.
-MODULE_PORT2_ENABLED = True
+MODULE_PORT2_ENABLED = True       # Only counts while MODULE_PORT_ENABLED is True
 MODULE2_DO_PIN = 10
 MODULE2_ID_PINS = (9, 11, 8)      # (ID0, ID1, ID2), same codes as port 1
 MODULE2_POWER_PIN = 7             # Second 2N3906 switch for port 2's pin 12 (LOW = on)
@@ -7361,7 +7364,9 @@ menu_items = [
     ("F", orange, draw_mandown),
     ("G", yellow, draw_game_screen),
 ]
-if not MODULE_PORT2_ENABLED:
+if not MODULE_PORT_ENABLED:          # interchangeable modules removed for now: no S or 2 view
+    menu_items = [item for item in menu_items if item[0] not in ("S", "2")]
+elif not MODULE_PORT2_ENABLED:
     menu_items = [item for item in menu_items if item[0] != "2"]
 
 GAME_MENU_ITEMS = [
@@ -7431,6 +7436,9 @@ def module_id_tool(argv):
 if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1 and sys.argv[1] in ("--write-id", "--read-id"):
+        if not MODULE_PORT_ENABLED:
+            print("sensor modules are switched off (MODULE_PORT_ENABLED = False)")
+            sys.exit(2)
         sense.clear()
         sys.exit(module_id_tool(sys.argv))
     if len(sys.argv) > 1 and sys.argv[1] in ("--cat-name", "--cat-personality"):
@@ -7454,10 +7462,11 @@ if __name__ == "__main__":
     tripwire = TripwireLink()
     if not tripwire.start():
         log_error("tripwire radio unavailable: {}".format(tripwire.error))
-    module_port = ModulePort()
-    if not module_port.start():
-        log_error("module port unavailable: {}".format(module_port.error))
-    if MODULE_PORT2_ENABLED:
+    if MODULE_PORT_ENABLED:           # off for now: module_port and module_port2 stay None
+        module_port = ModulePort()
+        if not module_port.start():
+            log_error("module port unavailable: {}".format(module_port.error))
+    if MODULE_PORT_ENABLED and MODULE_PORT2_ENABLED:
         module_port2 = ModulePort(2)
         if not module_port2.start():
             log_error("module port 2 unavailable: {}".format(module_port2.error))

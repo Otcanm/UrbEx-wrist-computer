@@ -4,6 +4,7 @@ import sys, os, importlib.util, tempfile, queue
 HOME=tempfile.mkdtemp(); os.environ["HOME"]=HOME
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),"fakes"))
 import gpiozero, smbus2, sense_hat
+import modules_switch; sys.argv[1] = modules_switch.with_modules(sys.argv[1])   # modules are off for now: test them switched on
 spec=importlib.util.spec_from_file_location("w", sys.argv[1]); w=importlib.util.module_from_spec(spec); spec.loader.exec_module(w)
 P=gpiozero.PINS
 ok=0
