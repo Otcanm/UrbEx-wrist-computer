@@ -2,6 +2,7 @@ import sys, os, importlib.util, tempfile, json, time, queue
 HOME=tempfile.mkdtemp(); os.environ["HOME"]=HOME
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),"fakes"))
 import gpiozero, smbus2, sense_hat
+import modules_switch; sys.argv[1] = modules_switch.with_modules(sys.argv[1])   # modules are off for now: test them switched on
 spec=importlib.util.spec_from_file_location("w", sys.argv[1]); w=importlib.util.module_from_spec(spec); spec.loader.exec_module(w)
 # These checks cover the optional ADS1115 and ID EEPROM paths; the default ADS7830 / ID-jumper set-up is in test_ads7830.py
 w.MODULE_ADC_CHIP="ADS1115"; w.MODULE_EEPROM_ENABLED=True

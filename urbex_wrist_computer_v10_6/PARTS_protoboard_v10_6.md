@@ -20,6 +20,8 @@
 
 # Wrist sensor-module port parts list (v10.4, one wrist; unchanged from v10.3)
 
+> **Removed for now (2026-12-14):** the sensor modules are switched off (`MODULE_PORT_ENABLED = False`), so you can skip every part in this table except the three LCD rows (1602 LCD, the 2N3904 used as a diode, the 1x4 header and jumpers). Kept for when the modules come back.
+
 The v10.4 check-in timer and man-down alert need no new parts. They use the Sense HAT, plus the optional active buzzer and vibration motor (`BUZZER_PIN`, `HAPTIC_PIN`) if you have wired them.
 
 | Qty | Part | Notes |

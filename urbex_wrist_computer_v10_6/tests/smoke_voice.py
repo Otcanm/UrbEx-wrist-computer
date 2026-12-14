@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "fak
 import gpiozero, smbus2, sense_hat, subprocess
 subprocess.run = lambda *a, **k: None
 src = open(sys.argv[1]).read()
-idx = [l.strip()[2] for l in src.split("menu_items = [")[1].split("]")[0].splitlines() if l.strip().startswith('("')].index("N")
+import modules_switch; idx = modules_switch.menu_letters(src).index("N")
 S = sense_hat.Stick; n = 5; sc = []
 def ev(d, hold=0):
     global n
