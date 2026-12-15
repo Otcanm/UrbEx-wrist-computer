@@ -7400,6 +7400,25 @@ def update_menu_letter():
     sense.show_letter(char, text_colour=color, back_colour=black)
 
 
+_instance_lock = None
+
+
+def claim_single_instance():
+    """Only one copy may drive the Sense HAT. With auto boot on, a copy started by hand
+    would fight the one already running, so it says how to stop that one and quits."""
+    global _instance_lock
+    import fcntl
+    os.makedirs(DATA_DIR, exist_ok=True)
+    _instance_lock = open(os.path.join(DATA_DIR, ".running.lock"), "w")
+    try:
+        fcntl.flock(_instance_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("The wrist computer is already running (probably started at power on).")
+        print("Stop it first with:  sudo systemctl stop urbex-wrist")
+        return False
+    return True
+
+
 def module_id_tool(argv):
     """--write-id <name> / --read-id [--port 2]: program or check an adapter's ID EEPROM, then exit.
     --port picks which port the adapter is plugged into (default 1)."""
@@ -7449,6 +7468,8 @@ if __name__ == "__main__":
             sys.exit(1)
         sys.exit(site_journal.main(sys.argv[2:], DATA_DIR, PROGRAM_VERSION))
     print("Urbex Wrist Computer {} starting...".format(PROGRAM_VERSION))
+    if not claim_single_instance():
+        sys.exit(3)
     init_logger()
     init_alert_outputs()
     load_mag_calibration()
@@ -7487,6 +7508,14 @@ if __name__ == "__main__":
     if urbex_lcd is not None:
         second_screen = urbex_lcd.SecondScreen(globals())
     overlay_prev = False
+    # Auto boot (urbex-wrist.service): "systemctl stop" and a normal Pi shutdown send SIGTERM.
+    # Treat it like Ctrl+C so the same clean exit runs (keyboard text saved, camera, radio and LCD closed).
+    import signal
+
+    def _stop_on_sigterm(signum, frame):
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)    # a second SIGTERM ends it at once
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, _stop_on_sigterm)
 
     try:
         while True:

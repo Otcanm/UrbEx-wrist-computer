@@ -1,0 +1,30 @@
+# Starts the Urbex Wrist Computer at power on, with no screen, keyboard or network needed.
+# Don't copy this file by hand: install_autoboot.sh fills in the @...@ values and installs it.
+[Unit]
+Description=Urbex Wrist Computer
+# Out on site there is no network, so this never waits for one.
+After=local-fs.target systemd-udevd.service sound.target
+# Keep retrying for ever (a slow Sense HAT or I2C start just means another try 3 s later).
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=@USER@
+Group=@GROUP@
+SupplementaryGroups=@GROUPS@
+WorkingDirectory=@DIR@
+Environment=HOME=@HOME@
+Environment=PYTHONUNBUFFERED=1
+ExecStart="@PYTHON@" "@DIR@/urbex_wrist_computer_v10_6.py"
+# Crash or I2C hiccup that kills it: start again. The check-in deadline is saved, so it carries on.
+Restart=always
+RestartSec=3
+# SIGTERM runs the program's clean exit; give it time to save before it is killed.
+KillSignal=SIGTERM
+TimeoutStopSec=10
+# Output goes to the journal: journalctl -u urbex-wrist -f
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
