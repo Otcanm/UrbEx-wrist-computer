@@ -19,6 +19,10 @@ The sensor-module ports (menu letters **`S`** and **`2`**, the docks, adapters a
 
 **Bringing them back:** set `MODULE_PORT_ENABLED = True`. All the module code, its settings and every section below about it are kept unchanged. The last commit with modules switched on is `faec136` on main. The module tests still run against a copy with the switch on (`tests/fakes/modules_switch.py`), so that code stays tested; `tests/smoke_no_modules.py` checks the switched-off default.
 
+### Added on top of v10.6: auto boot (2026-12-15)
+
+The wrist computer can now **start by itself every time the Pi powers on**, with no screen, keyboard or network. Plug in the battery, wait for the Pi to boot and the cat logo appears. One script in `autoboot/` sets it up; section 1a has the steps. It also restarts the program by itself if it ever crashes (a saved check-in deadline carries on), and `sudo systemctl stop urbex-wrist` (or a Pi shutdown) now saves and closes things the same way Ctrl+C does. Only one copy can run at a time: starting it by hand while the auto-boot copy is running prints how to stop that one and quits.
+
 ### Added on top of v10.6: second screen, a 16x2 LCD (2026-12-13)
 
 Your **1602 character LCD with the I2C backpack** (the 4 pins sticking out of its end: GND, VCC, SDA, SCL) now works as a text screen next to the 8x8 matrix. It lives in its own file, `urbex_lcd.py`, next to the program. If the file is missing or no LCD answers, everything runs as before. It uses **no GPIO pins**: it shares the I2C bus with the Sense HAT, the ADS7830 and the DAC. Wiring and set-up are in section 3c.
@@ -228,6 +232,44 @@ python3 -m venv --system-site-packages ~/urbexenv
 ```
 
 The script imports `sense_hat` at startup, so the Sense HAT package and hardware must be available. The camera is imported lazily and can fail without preventing the other modes from starting. The radio, haptic motor, and buzzer are optional/configurable; failures are written to the error log where possible. Confirm package names and availability for your exact Trixie image if `apt` reports that a package cannot be found.
+
+## 1a. Start automatically at power on (auto boot)
+
+Do section 1 first and check the program runs by hand. Then, on the Pi, from inside the `urbex_wrist_computer_v10_6` folder:
+
+```bash
+chmod +x autoboot/install_autoboot.sh
+sudo ./autoboot/install_autoboot.sh
+```
+
+That's it. It starts the program straight away and at every power on from now on. What the script does:
+
+* Installs a system service, `urbex-wrist`, that runs the program as **you** (not root), so data still goes in your `~/urbex_data`. It uses `~/urbexenv/bin/python` if you made that venv, otherwise the system `python3`.
+* Never waits for Wi-Fi or a network, so it starts just as fast underground.
+* Restarts the program 3 s after it stops for any reason, and keeps trying if the Sense HAT is slow to appear at boot.
+* Adds you to the groups the hardware needs (`video`, `input`, `i2c`, `gpio`, `spi`, `dialout`, `audio`, where they exist).
+* Lets keyboard mode (`Y`) open `/dev/uinput` without root.
+* Lets the 3-second joystick hold shut the Pi down without a password (one sudo rule for `shutdown` only).
+
+It warns you if I2C is off or the Sense HAT library is missing, but installs anyway; fix the warning and reboot.
+
+**Everyday commands:**
+
+| To | Run |
+|---|---|
+| See if it is running | `systemctl status urbex-wrist` |
+| Watch its output live | `journalctl -u urbex-wrist -f` |
+| Stop it (to run it by hand or edit it) | `sudo systemctl stop urbex-wrist` |
+| Start it again | `sudo systemctl start urbex-wrist` |
+| Load a changed program file | `sudo systemctl restart urbex-wrist` |
+| Turn auto boot off for good | `sudo ./autoboot/install_autoboot.sh --remove` |
+| Check what it would install, changing nothing | `./autoboot/install_autoboot.sh --dry-run` |
+
+If you move the program folder or make the venv later, run the install script again so the service points at the new place. Stopping the service is like Ctrl+C: keyboard text is saved and the camera, radio, audio and LCD are closed. It is still "stopped" by a shutdown, so a check-in deadline you set stays saved and carries on at the next boot.
+
+**Faster boot (optional):** the wrist does not need the desktop. `sudo raspi-config` → **System Options** → **Boot / Auto Login** → **Console** saves several seconds and some battery. Keyboard mode then types into the console instead of a desktop window.
+
+**Tested (no hardware):** `tests/test_autoboot.py` checks the installer's dry run (every value filled in, `systemd-analyze verify` accepts the service), that SIGTERM runs the clean exit with code 0 and no error logged, and that a second copy is refused while one runs and can start once it stops. The installer was also run end to end with `systemctl` stubbed out, then removed. It has not been run on the real Pi yet, so check `systemctl status urbex-wrist` after the first reboot.
 
 ## 2. Hardware and game configuration in v10.6
 
@@ -878,6 +920,7 @@ The program creates `~/urbex_data` and stores its data there:
 | `~/urbex_data/safety_events.csv` | v10.4 check-in and man-down events (CHECKIN_START, HEADSUP, DUE, CHECKED_IN, EXTENDED, STOPPED, OVERDUE, ACK, RESUMED, CLOCK_STEP; MANDOWN_ARMED, DISARMED, FALL_SUSPECT, FALL_CLEARED, WARN_STILL / WARN_FALL / WARN_TEST, CANCEL, ALARM, ACK) with detail, steps and heading |
 | `~/urbex_data/alert_<kind>_<date>_<time>.txt` | Written on an OVERDUE or man-down alarm: time, deadline, steps, heading, elevation, temperature, last 10 markers and breadcrumbs |
 | `~/urbex_data/checkin.json`, `mandown.json` | Check-in preset and running deadline; man-down still time |
+| `~/urbex_data/.running.lock` | Empty file held while the program runs, so a second copy can't start (auto boot); safe to ignore |
 | `~/urbex_data/errors.log` | Timestamped runtime, hardware, and radio errors |
 | `~/urbex_data/mag_cal.json` | Magnetometer hard-iron calibration offsets |
 | `~/urbex_data/typed_<date>_<time>.txt` | Text typed in keyboard mode, saved when you leave the mode or shut down |
